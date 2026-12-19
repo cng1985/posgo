@@ -1,0 +1,12 @@
+digraph POS {
+graph [rankdir=TB, bgcolor="white",pad=.35,nodesep=.5,ranksep=.4]
+node [fontname="Noto Sans CJK SC",shape=box,style="rounded,filled",fillcolor="#e7f7ee",color="#00845e",margin=".25,.15"]
+edge [fontname="Noto Sans CJK SC",color="#346559"]
+"登录与开班" -> "扫码选 SKU、关联会员" -> "外部到账确认" -> "核验身份、幂等键、价格和库存"
+"核验身份、幂等键、价格和库存" -> "事务：订单、库存、流水、班次和审计" [label="通过"]
+"核验身份、幂等键、价格和库存" -> "拒绝变更并记录原因" [label="拒绝"]
+"事务：订单、库存、流水、班次和审计" -> "回滚并记录失败" [label="失败"]
+"事务：订单、库存、流水、班次和审计" -> "提交并打印小票" [label="成功"]
+"提交并打印小票" -> "确认原渠道退款并整单冲销" -> "核对现金并交班"
+"提交并打印小票" -> "核对现金并交班"
+}

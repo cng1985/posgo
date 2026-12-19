@@ -1,0 +1,193 @@
+package checkout
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/cng1985/posgo/internal/modules/shared"
+	fault "github.com/cng1985/posgo/internal/platform/errors"
+	"github.com/cng1985/posgo/internal/platform/response"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"slices"
+	"time"
+)
+
+type Repository struct{ store *shared.Store }
+
+func NewRepository(s *shared.Store) *Repository { return &Repository{s} }
+func (r *Repository) Open(ctx context.Context, x *CheckoutOpenRequest) (response.Response[int], error) {
+	return r.store.Write(ctx, 0, func(t *gorm.DB, u shared.User, id *int) error {
+		var shift Shift
+		err := t.Clauses(clause.Locking{Strength: "UPDATE"}).Where(map[string]any{"staff": u.Name, "end": nil}).First(&shift).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		if shift.ID != 0 || !money(x.Opening) {
+			return fault.Invalid("已开班或备用金错误")
+		}
+		if err := t.Create(&Shift{Staff: u.Name, Start: time.Now().UTC(), Opening: x.Opening}).Error; err != nil {
+			return err
+		}
+		return shared.Audit(t, u, "开班", fmt.Sprint(x.Opening))
+	})
+}
+func (r *Repository) Close(ctx context.Context, x *CheckoutCloseRequest) (response.Response[int], error) {
+	return r.store.Write(ctx, x.ID, func(t *gorm.DB, u shared.User, id *int) error {
+		var shift Shift
+		err := t.Clauses(clause.Locking{Strength: "UPDATE"}).Where(map[string]any{"staff": u.Name, "end": nil}).First(&shift).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if shift.ID == 0 {
+			return fault.Invalid("请先开班")
+		}
+
+		if shift.ID != x.ID || !money(x.Actual) || x.Total != shift.Cash+shift.Opening {
+			return fault.Invalid("交班数据已变化或金额错误，请刷新")
+		}
+		now := time.Now().UTC()
+		shift.End = &now
+		shift.Actual = x.Actual
+		if err := t.Save(&shift).Error; err != nil {
+			return err
+		}
+		return shared.Audit(t, u, "交班", fmt.Sprint(shift.ID))
+	})
+}
+func (r *Repository) Sale(ctx context.Context, x *CheckoutSaleRequest) (response.Response[int], error) {
+	return r.store.Write(ctx, 0, func(t *gorm.DB, u shared.User, id *int) error {
+		var shift Shift
+		err := t.Clauses(clause.Locking{Strength: "UPDATE"}).Where(map[string]any{"staff": u.Name, "end": nil}).First(&shift).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if shift.ID == 0 {
+			return fault.Invalid("请先开班")
+		}
+		return settle(t, u, &shift, "sale", settlement{MemberID: x.MemberID, Discount: x.Discount, Paid: x.Paid, Total: x.Total, Method: x.Method, Ticket: x.Ticket, Note: x.Note, Items: x.Items}, id)
+	})
+}
+func (r *Repository) Refund(ctx context.Context, x *CheckoutRefundRequest) (response.Response[int], error) {
+	return r.store.Write(ctx, x.ID, func(t *gorm.DB, u shared.User, id *int) error {
+		var shift Shift
+		err := t.Clauses(clause.Locking{Strength: "UPDATE"}).Where(map[string]any{"staff": u.Name, "end": nil}).First(&shift).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if shift.ID == 0 {
+			return fault.Invalid("请先开班")
+		}
+		return settle(t, u, &shift, "refund", settlement{ID: x.ID, Note: x.Note}, id)
+	})
+}
+func money(n int) bool { return n >= 0 && n <= 100000000 }
+func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *int) error {
+	var o Order
+	action := "销售"
+	if op == "refund" {
+		if x.ID <= 0 || x.Note == "" || t.Clauses(clause.Locking{Strength: "UPDATE"}).First(&o, x.ID).Error != nil || o.Refund != nil || (!u.Admin && o.Staff != u.Name) {
+			return fault.Invalid("请检查订单权限、状态及退款原因")
+		}
+		for _, l := range o.Lines {
+			if err := t.Model(&shared.SKU{}).Where("id = ?", l.ID).Update("stock", gorm.Expr("stock + ?", l.Qty)).Error; err != nil {
+				return err
+			}
+		}
+		now := time.Now().UTC()
+		o.Refund = &now
+		o.By = u.Name
+		o.Reason = x.Note
+		if err := t.Save(&o).Error; err != nil {
+			return err
+		}
+		action = "退款"
+	} else {
+		if len(x.Ticket) < 8 || len(x.Ticket) > 80 || len(x.Items) < 1 || len(x.Items) > 500 || !slices.Contains([]string{"现金", "微信", "支付宝", "银行卡"}, x.Method) {
+			return fault.Invalid("无效订单")
+		}
+		if err := t.Where("ticket = ?", x.Ticket).First(&o).Error; err == nil {
+			if o.Staff != u.Name || !sameSale(o, x) || o.Refund != nil {
+				return fault.Invalid("此单已入账且内容或状态已变，请查看订单记录")
+			}
+			*id = o.ID
+			return nil
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if x.MemberID != 0 && t.First(&shared.Member{}, x.MemberID).Error != nil {
+			return fault.Invalid("会员不存在")
+		}
+		o = Order{Ticket: x.Ticket, At: time.Now().UTC(), Staff: u.Name, Method: x.Method, Note: x.Note, ShiftID: s.ID, MemberID: x.MemberID, Paid: x.Paid, Discount: x.Discount}
+		seen := map[int]bool{}
+		for _, l := range x.Items {
+			if l.ID <= 0 {
+				return fault.Invalid("无效商品编号")
+			}
+			if seen[l.ID] {
+				return fault.Invalid("请合并相同 SKU")
+			}
+			seen[l.ID] = true
+			var p shared.SKU
+			if l.Qty < 1 || l.Qty > 9999 || t.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, l.ID).Error != nil || p.Hidden || p.Stock < l.Qty || p.Price != l.Price {
+				return fault.Invalid("商品已变更或库存不足，请刷新并重新选购")
+			}
+			if err := t.Model(&p).Update("stock", p.Stock-l.Qty).Error; err != nil {
+				return err
+			}
+			o.Total += p.Price * l.Qty
+			o.Lines = append(o.Lines, Line{ID: p.ID, Qty: l.Qty, Price: p.Price, Pic: p.Pic, Name: p.Name, Spec: p.Spec, Code: p.Code})
+		}
+		if x.MemberID != 0 {
+			o.Total = (o.Total*95 + 50) / 100
+		}
+		o.Total -= x.Discount
+		if !money(x.Discount) || o.Total < 1 || x.Total != o.Total || !money(x.Paid) || x.Paid < o.Total || (o.Method != "现金" && o.Paid != o.Total) {
+			return fault.Invalid("收款或优惠金额有误")
+		}
+		if err := t.Create(&o).Error; err != nil {
+			return err
+		}
+	}
+	for _, l := range o.Lines {
+		delta := -l.Qty
+		if o.Refund != nil {
+			delta = l.Qty
+		}
+		var p shared.SKU
+		if err := t.First(&p, l.ID).Error; err != nil {
+			return err
+		}
+		if err := shared.MovementEntry(t, u, p, delta, fmt.Sprintf("%s #%d", action, o.ID)); err != nil {
+			return err
+		}
+	}
+	*id = o.ID
+	amount := o.Total
+	if o.Refund != nil {
+		amount = -amount
+	}
+	s.Net += amount
+	if o.Method == "现金" {
+		s.Cash += amount
+	}
+	if err := t.Save(s).Error; err != nil {
+		return err
+	}
+	return shared.Audit(t, u, action, fmt.Sprintf("#%d %s %+d分", o.ID, o.Method, amount))
+}
+
+// Only an identical retry may reuse a checkout receipt.
+func sameSale(o Order, x settlement) bool {
+	if o.MemberID != x.MemberID || o.Method != x.Method || o.Paid != x.Paid || o.Discount != x.Discount || o.Total != x.Total || o.Note != x.Note || len(o.Lines) != len(x.Items) {
+		return false
+	}
+	for i, l := range o.Lines {
+		other := x.Items[i]
+		if l.ID != other.ID || l.Qty != other.Qty || l.Price != other.Price {
+			return false
+		}
+	}
+	return true
+}

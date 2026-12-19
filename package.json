@@ -2,16 +2,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build web && vite build web-admin --base=/admin/"
-  },
-  "dependencies": {
-    "element-plus": "^2.10.2",
-    "lucide-vue-next": "^0.525.0",
-    "vue": "^3.5.13"
+    "build": "node scripts/build-frontend.mjs all",
+    "test": "bash scripts/e2e.sh"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^5.2.4",
-    "playwright-core": "^1.66.1",
-    "vite": "^6.4.1"
+    "playwright-core": "^1.66.1"
   }
 }

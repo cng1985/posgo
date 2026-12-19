@@ -1,0 +1,70 @@
+// Package migrations runs ordered migrations under exclusive deployment control.
+package migrations
+
+import (
+	"fmt"
+	"github.com/cng1985/posgo/internal/modules/shared"
+	"gorm.io/gorm"
+	"time"
+)
+
+type Revision struct {
+	Version int `gorm:"primaryKey;autoIncrement:false"`
+	Driver  string
+	Applied time.Time
+}
+
+func Apply(db *gorm.DB) error {
+	if !db.Migrator().HasTable(&Revision{}) {
+		if err := db.Migrator().CreateTable(&Revision{}); err != nil {
+			return err
+		}
+	}
+	var latest Revision
+	if err := db.Order("version desc").Limit(1).Find(&latest).Error; err != nil {
+		return err
+	}
+	steps := []func(*gorm.DB) error{baseline, auditIndex}
+	if latest.Version > len(steps) {
+		return fmt.Errorf("database revision %d is newer than binary", latest.Version)
+	}
+	for i, step := range steps {
+		if i < latest.Version {
+			continue
+		}
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			if err := step(tx); err != nil {
+				return err
+			}
+			return tx.Create(&Revision{Version: i + 1, Driver: tx.Dialector.Name(), Applied: time.Now().UTC()}).Error
+		}); err != nil {
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+func baseline(db *gorm.DB) error {
+	for _, table := range []any{&shared.User{}, &shared.Session{}, &shared.SKU{}, &shared.Member{}, &shared.Order{}, &shared.Shift{}, &shared.Log{}, &shared.Movement{}} {
+		if !db.Migrator().HasTable(table) {
+			if err := db.Migrator().CreateTable(table); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func auditIndex(db *gorm.DB) error {
+	m := db.Migrator()
+	l := &shared.Log{}
+	for _, field := range []string{"RequestID", "Permission", "Target", "Result", "Reason", "ActorID"} {
+		if !m.HasColumn(l, field) {
+			if err := m.AddColumn(l, field); err != nil {
+				return err
+			}
+		}
+	}
+	if !m.HasIndex(l, "RequestID") {
+		return m.CreateIndex(l, "RequestID")
+	}
+	return nil
+}

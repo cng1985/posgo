@@ -24,25 +24,42 @@ export function notify(msg) {
   clearTimeout(timeout);
   timeout = setTimeout(() => (error.value = ""), 3500);
 }
-export async function api(op, data = {}) {
+export async function api(op, data = {}, options = {}) {
   const res = await fetch("/api/" + (admin ? "admin/" : "") + op, {
     method: "POST",
+    signal: options.signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
   const body = await res.json();
-  if (!res.ok) {
-    if (res.status === 401 || res.status === 403) {
+  if (!Number.isInteger(body.code) || typeof body.msg !== "string")
+    throw Error("接口响应格式错误");
+  if (!res.ok || body.code !== 200) {
+    if (res.status === 401) {
       state.value = null;
       modal.value = "";
       if (body.data) demo.value = body.data.Demo;
     }
     throw Error(body.msg);
   }
+  if (options.paged) {
+    if (
+      !Array.isArray(body.data) ||
+      !Number.isSafeInteger(body.total) ||
+      body.total < 0 ||
+      body.page !== data.page ||
+      body.page_size !== data.size
+    )
+      throw Error("分页响应格式错误");
+    return body;
+  }
   return body.data;
 }
+let revision = 0;
 export async function refresh() {
+  const current = ++revision;
   const s = await api("state");
+  if (current !== revision) return;
   if (admin && !s.Me.Admin) throw Error("请用管理员账号登录");
   state.value = s;
   demo.value = s.Demo;

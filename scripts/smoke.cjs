@@ -13,6 +13,11 @@ const { chromium } = require("playwright-core"),
   const base = "http://127.0.0.1:18082/";
   try {
     await p.goto(base + "admin/");
+    const download = p.waitForEvent("download");
+    await click("导出");
+    assert.equal((await download).suggestedFilename(), "销售报表.csv");
+    await click("操作日志");
+    await wait("销售报表导出授权");
     await click("商品管理");
     await click("新增 SKU");
     let code = Date.now().toString();
@@ -27,7 +32,19 @@ const { chromium } = require("playwright-core"),
       await p.locator(".dialog input:not([type=checkbox])").nth(i).fill(v);
     await click("保存");
     await wait(code);
-    console.log("created SKU");
+    const filter = p.getByPlaceholder("商品、分类或条码");
+    await filter.fill("zero-match-" + code);
+    await wait("暂无匹配的 SKU");
+    await filter.fill(code);
+    await wait(code);
+    await p
+      .locator("tr")
+      .filter({ hasText: code })
+      .getByText("编辑", { exact: true })
+      .click();
+    await click("保存");
+    await p.locator(".dialog").waitFor({ state: "hidden" });
+    console.log("created, searched and updated SKU");
     await p.goto(base);
     await click("红富士苹果");
     await p.locator(".option").first().click();

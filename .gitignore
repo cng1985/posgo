@@ -3,3 +3,11 @@ dist/
 *.db*
 /posgo
 .env
+!web/dist/
+!web-admin/dist/
+web*/dist/*
+!web*/dist/.keep
+/data/
+/release/
+/logs/
+/run/
