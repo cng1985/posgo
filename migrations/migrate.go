@@ -3,6 +3,7 @@ package migrations
 
 import (
 	"fmt"
+	"github.com/cng1985/posgo/internal/modules/payment"
 	"github.com/cng1985/posgo/internal/modules/promotion"
 	"github.com/cng1985/posgo/internal/modules/shared"
 	"gorm.io/gorm"
@@ -25,7 +26,7 @@ func Apply(db *gorm.DB) error {
 	if err := db.Order("version desc").Limit(1).Find(&latest).Error; err != nil {
 		return err
 	}
-	steps := []func(*gorm.DB) error{baseline, auditIndex, promotions}
+	steps := []func(*gorm.DB) error{baseline, auditIndex, promotions, payments}
 	if latest.Version > len(steps) {
 		return fmt.Errorf("database revision %d is newer than binary", latest.Version)
 	}
@@ -85,6 +86,25 @@ func promotions(db *gorm.DB) error {
 	}{{&shared.Order{}, "Benefit"}, {&shared.Member{}, "Points"}} {
 		if !m.HasColumn(field.model, field.name) {
 			if e := m.AddColumn(field.model, field.name); e != nil {
+				return e
+			}
+		}
+	}
+	return nil
+}
+
+func payments(db *gorm.DB) error {
+	m := db.Migrator()
+	for _, v := range []any{&payment.Channel{}, &payment.Intent{}} {
+		if !m.HasTable(v) {
+			if e := m.CreateTable(v); e != nil {
+				return e
+			}
+		}
+	}
+	for _, name := range []string{"PaymentNo", "TradeID"} {
+		if !m.HasColumn(&shared.Order{}, name) {
+			if e := m.AddColumn(&shared.Order{}, name); e != nil {
 				return e
 			}
 		}

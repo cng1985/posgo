@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cng1985/posgo/internal/modules/payment"
 	"github.com/cng1985/posgo/internal/modules/promotion"
 	"github.com/cng1985/posgo/internal/modules/shared"
 	fault "github.com/cng1985/posgo/internal/platform/errors"
@@ -45,6 +46,9 @@ func (r *Repository) Close(ctx context.Context, x *CheckoutCloseRequest) (respon
 			return fault.Invalid("请先开班")
 		}
 
+		if err := noPending(t, u.Name); err != nil {
+			return err
+		}
 		if shift.ID != x.ID || !money(x.Actual) || x.Total != shift.Cash+shift.Opening {
 			return fault.Invalid("交班数据已变化或金额错误，请刷新")
 		}
@@ -66,6 +70,19 @@ func (r *Repository) Sale(ctx context.Context, x *CheckoutSaleRequest) (response
 		}
 		if shift.ID == 0 {
 			return fault.Invalid("请先开班")
+		}
+		if payment.Online(x.Method) {
+			return fault.Invalid("请通过支付渠道确认收款")
+		}
+		if err := noPending(t, u.Name); err != nil {
+			return err
+		}
+		var used int64
+		if e := t.Model(&payment.Intent{}).Where("ticket = ?", x.Ticket).Count(&used).Error; e != nil {
+			return e
+		}
+		if used > 0 {
+			return fault.Invalid("线上收款单号不能重复使用")
 		}
 		return settle(t, u, &shift, "sale", settlement{Choice: x.Choice, Stamp: x.Stamp, MemberID: x.MemberID, Discount: x.Discount, Paid: x.Paid, Total: x.Total, Method: x.Method, Ticket: x.Ticket, Note: x.Note, Items: x.Items}, id)
 	})
@@ -112,7 +129,7 @@ func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *in
 			return fault.Invalid("无效订单")
 		}
 		if err := t.Where("ticket = ?", x.Ticket).First(&o).Error; err == nil {
-			if o.Staff != u.Name || !sameSale(o, x) || o.Refund != nil {
+			if x.reserve != nil || o.Staff != u.Name || !sameSale(o, x) || o.Refund != nil {
 				return fault.Invalid("此单已入账且内容或状态已变，请查看订单记录")
 			}
 			*id = o.ID
@@ -146,6 +163,9 @@ func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *in
 		o.Total = quote.Total
 		if !money(x.Discount) || o.Total < 1 || x.Total != o.Total || !money(x.Paid) || x.Paid < o.Total || (o.Method != "现金" && o.Paid != o.Total) {
 			return fault.Invalid("收款或优惠金额有误")
+		}
+		if x.reserve != nil {
+			return reserve(t, u, x.reserve, o, x.Choice)
 		}
 		if err := t.Create(&o).Error; err != nil {
 			return err

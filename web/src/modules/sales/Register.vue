@@ -1,7 +1,18 @@
 <script setup>
+import { usePayment } from "./payment";
+import { pic } from "../../../../shared/catalog";
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import {
   Search,
+  Apple,
+  Milk,
+  Croissant,
+  GlassWater,
+  Cookie,
+  Wheat,
+  List,
+  Banknote,
+  Smartphone,
   ScanBarcode,
   Plus,
   Minus,
@@ -41,6 +52,19 @@ const q = ref(""),
   filter = ref(""),
   mobile = ref(false);
 const key = (s.value.Demo ? "demo-" : "live-") + s.value.Me.ID;
+const listMode = ref(localStorage.getItem("pos-list") === "true");
+watch(listMode, (value) => localStorage.setItem("pos-list", String(value)));
+const categoryIcons = new Map(
+  Object.entries({
+    全部: LayoutGrid,
+    新鲜水果: Apple,
+    乳品冷藏: Milk,
+    烘焙面包: Croissant,
+    酒水饮料: GlassWater,
+    休闲零食: Cookie,
+    粮油生鲜: Wheat,
+  }),
+);
 const blank = () => ({
   items: [],
   member: 0,
@@ -82,17 +106,14 @@ const groups = computed(() => {
   }
   return [...map.values()];
 });
-function pic(n) {
-  return n
-    ? {
-        backgroundImage: "url('/catalog.png')",
-        backgroundPosition:
-          (((n - 1) % 4) * 100) / 3 +
-          "% " +
-          (Math.floor((n - 1) / 4) * 100) / 3 +
-          "%",
-      }
-    : { background: "none" };
+const quantities = computed(
+  () => new Map(items.value.map((l) => [l.ID, l.Qty])),
+);
+function quantity(group) {
+  return group.reduce((n, p) => n + (quantities.value.get(p.ID) || 0), 0);
+}
+function stock(group) {
+  return group.reduce((n, p) => n + p.Stock, 0);
 }
 const items = computed(() => cart.value.items);
 const count = computed(() => items.value.reduce((n, l) => n + l.Qty, 0));
@@ -109,6 +130,12 @@ const quote = ref(null),
   coupon = ref(""),
   retry = ref(0);
 const total = computed(() => quote.value?.Total ?? 0);
+const cashOptions = computed(() => {
+  const due = total.value / 100;
+  return [
+    ...new Set([due, ...[10, 20, 50, 100].map((n) => Math.ceil(due / n) * n)]),
+  ];
+});
 const hits = computed(() => quote.value?.Result.Hits || []);
 const giftCount = computed(
   () => quote.value?.Gifts?.reduce((n, l) => n + l.Qty, 0) || 0,
@@ -231,27 +258,40 @@ function checkout() {
   panel.value = "结算收银";
   retry.value++;
 }
+function resetPaid() {
+  cart.value = blank();
+  panel.value = "";
+  mobile.value = false;
+}
+const { attempt, checking, run } = usePayment(cart, resetPaid);
+const enabled = computed(() => s.value.PaymentMethods?.includes(method.value));
+const online = computed(() => ["微信", "支付宝"].includes(method.value));
 function pay() {
   if (!quote.value || pricing.value) return notify("请等待有效报价");
   const a = cart.value;
+  const payload = {
+    Items: request.value.Items,
+    Stamp: quote.value.Stamp,
+    Choice: request.value.Choice,
+    MemberID: a.member,
+    Discount: a.discount,
+    Note: a.note,
+    Total: total.value,
+    Paid: method.value === "现金" ? cents(paid.value) : total.value,
+    Method: method.value,
+    Ticket: a.ticket,
+  };
+  if (online.value) {
+    if (checking.value) return;
+    panel.value = "";
+    run(payload);
+    return;
+  }
   send(
     "sale",
-    {
-      Items: request.value.Items,
-      Stamp: quote.value.Stamp,
-      Choice: request.value.Choice,
-      MemberID: a.member,
-      Discount: a.discount,
-      Note: a.note,
-      Total: total.value,
-      Paid: method.value === "现金" ? cents(paid.value) : total.value,
-      Method: method.value,
-      Ticket: a.ticket,
-    },
+    payload,
     (id) => {
-      cart.value = blank();
-      panel.value = "";
-      mobile.value = false;
+      resetPaid();
       show(
         "收款成功",
         s.value.Orders.find((o) => o.ID === id),
@@ -263,12 +303,18 @@ function pay() {
   );
 }
 function shortcut(e) {
-  if (page.value !== "收银台" || modal.value) return;
-  if (e.key === "Escape") panel.value = "";
+  if (page.value !== "收银台" || modal.value || attempt.value) return;
+  if (e.key === "Escape") {
+    if (panel.value) panel.value = "";
+    else if (mobile.value) mobile.value = false;
+    else q.value = "";
+    return;
+  }
   if (panel.value) return;
   if (e.key === "F2") {
     e.preventDefault();
     search.value.focus();
+    search.value.select();
   }
   if (e.key === "F8") {
     e.preventDefault();
@@ -281,57 +327,97 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
 <template>
   <main class="register">
     <section class="catalog">
-      <div class="search">
-        <Search /><input
-          ref="search"
-          v-model="q"
-          placeholder="搜索商品名称 / SKU 条码 / 规格"
-          @keydown.enter="scan"
-          type="search"
-        /><kbd>F2</kbd
-        ><button
-          aria-label="扫码输入"
-          @click="
-            search.focus();
-            notify('请使用扫码枪输入条码并回车');
-          "
-        >
-          <ScanBarcode :size="24" />
-        </button>
+      <div class="catalog-tools">
+        <div class="search">
+          <Search /><input
+            ref="search"
+            v-model="q"
+            placeholder="扫码或搜索商品、SKU"
+            aria-label="搜索商品"
+            @keydown.enter="scan"
+            type="search"
+          /><kbd>F2</kbd
+          ><button
+            aria-label="扫码输入"
+            @click="
+              search.focus();
+              notify('请使用扫码枪输入条码并回车');
+            "
+          >
+            <ScanBarcode :size="24" />
+          </button>
+        </div>
+        <div class="views" role="group" aria-label="商品视图">
+          <button
+            aria-label="网格视图"
+            :aria-pressed="!listMode"
+            @click="listMode = false"
+          >
+            <LayoutGrid />
+          </button>
+          <button
+            aria-label="列表视图"
+            :aria-pressed="listMode"
+            @click="listMode = true"
+          >
+            <List />
+          </button>
+        </div>
       </div>
       <div class="cats">
         <button
           v-for="a in cats"
+          :key="a"
+          :aria-pressed="a === category"
           :class="{ selected: a === category }"
           @click="category = a"
         >
-          <LayoutGrid v-if="a === '全部'" :size="16" />{{ a }}
+          <component :is="categoryIcons.get(a) || Package" :size="18" />{{ a }}
         </button>
       </div>
-      <div class="products">
+      <div class="products" :class="{ compact: listMode }">
         <button
           v-for="g in groups"
           :key="g[0].Name"
           class="product"
+          :class="{ picked: quantity(g) }"
           @click="choose(g)"
           :disabled="!g.some((p) => p.Stock)"
         >
+          <span class="stock" :class="{ low: stock(g) <= 5 }">{{
+            stock(g) ? "库存 " + stock(g) : "售罄"
+          }}</span>
           <span class="pic" :style="pic(g[0].Pic)"
             ><Package v-if="!g[0].Pic"
           /></span>
-          <strong>{{ g[0].Name }}</strong>
-          <small
-            >{{ g.length > 1 ? g.length + " 种规格" : g[0].Spec }} · 库存
-            {{ g.reduce((n, p) => n + p.Stock, 0) }}</small
-          >
+          <div class="description">
+            <strong>{{ g[0].Name }}</strong>
+            <small
+              >{{ g.length > 1 ? g.length + " 种规格可选" : g[0].Spec }}
+              <span v-if="listMode && g.length === 1"> · {{ g[0].Code }}</span>
+            </small>
+          </div>
           <div class="row">
             <b
               >{{ yuan(Math.min(...g.map((p) => p.Price)))
               }}<small v-if="g.length > 1"> 起</small></b
-            ><span class="add"><Plus :size="19" /></span>
+            ><span class="add"
+              ><span v-if="quantity(g)">{{ quantity(g) }}</span
+              ><Plus :size="17"
+            /></span>
           </div>
         </button>
-        <p v-if="!groups.length" class="empty">没有匹配的商品</p>
+        <div v-if="!groups.length" class="empty">
+          没有匹配的商品
+          <button
+            @click="
+              q = '';
+              category = '全部';
+            "
+          >
+            查看全部商品
+          </button>
+        </div>
       </div>
     </section>
     <button class="mobile primary" @click="mobile = true">
@@ -340,11 +426,13 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
     <aside class="panel cart" :class="{ visible: mobile }">
       <div class="row">
         <h2>
-          当前订单 <span class="badge">{{ count }}</span>
+          当前订单 <span class="badge">{{ count + giftCount }} 件</span>
         </h2>
         <button class="quiet" @click="panel = '清空订单'" :disabled="!count">
           <Trash2 :size="16" />清空</button
-        ><button class="mobile" @click="mobile = false"><X /></button>
+        ><button aria-label="关闭购物车" class="mobile" @click="mobile = false">
+          <X />
+        </button>
       </div>
       <button
         class="member"
@@ -354,7 +442,7 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
         "
       >
         <UserRoundPlus />{{
-          member ? member.Name + " · " + member.Phone : "添加会员"
+          member ? member.Name + " · " + member.Points + " 积分" : "添加会员"
         }}
         <div class="grow"></div>
         <small>会员享 9.5 折</small><ChevronRight :size="16" />
@@ -372,10 +460,29 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
             >
           </div>
           <div class="step">
-            <button @click="add(l, -1)"><Minus /></button>{{ l.Qty
-            }}<button @click="add(l)"><Plus /></button>
+            <button :aria-label="'减少' + l.Name" @click="add(l, -1)">
+              <Minus /></button
+            >{{ l.Qty
+            }}<button :aria-label="'增加' + l.Name" @click="add(l)">
+              <Plus />
+            </button>
           </div>
           <b>{{ yuan(l.Qty * l.Price) }}</b>
+        </div>
+        <div
+          class="line cartline"
+          v-for="(l, i) in quote?.Gifts"
+          :key="'gift' + i"
+        >
+          <span class="pic" :style="pic(l.Pic)"><Package v-if="!l.Pic" /></span>
+          <div class="grow">
+            <strong>{{ l.Name }}</strong><small
+              >换购 · {{ l.Spec }} × {{ l.Qty }}</small
+            >
+          </div>
+          <button class="green" @click="promotions">
+            调整<ChevronRight :size="15" />
+          </button>
         </div>
       </div>
       <button
@@ -420,7 +527,12 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
         </div>
         <div class="row">
           优惠合计<span class="green">{{
-            quote ? "− " + yuan(quote.Subtotal - total) : count ? "—" : "¥0.00"
+            quote
+              ? (quote.Subtotal > total ? "− " : "") +
+                yuan(quote.Subtotal - total)
+              : count
+                ? "—"
+                : "¥0.00"
           }}</span>
         </div>
       </div>
@@ -431,11 +543,28 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
         <CreditCard :size="23" />结算收银 <kbd>F8</kbd>
       </button>
     </aside>
+    <div v-if="attempt" class="overlay">
+      <section class="dialog panel gateway" role="dialog" aria-label="扫码收款">
+        <h2>{{ attempt.Method }}支付</h2>
+        <strong>{{ yuan(attempt.Total) }}</strong>
+        <img v-if="attempt.Image" :src="attempt.Image" alt="本单支付二维码" />
+        <p aria-live="polite">
+          {{ attempt.Message || "请顾客扫码，系统将自动确认到账" }}
+        </p>
+        <small>{{ attempt.Number }}</small>
+        <div class="actions">
+          <button :disabled="checking" @click="run(null, true)">
+            取消收款
+          </button>
+          <button :disabled="checking" @click="run()">查询结果</button>
+        </div>
+      </section>
+    </div>
     <div v-if="panel" class="overlay" @click.self="panel = ''">
       <div class="dialog panel" role="dialog">
         <div class="row">
           <h2>{{ panel }}</h2>
-          <button @click="panel = ''"><X /></button>
+          <button aria-label="关闭" @click="panel = ''"><X /></button>
         </div>
         <template v-if="panel === '选择规格'"
           ><h3>{{ variants[0].Name }}</h3>
@@ -550,8 +679,9 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
             </p>
             <div class="line" v-for="a in quote.Options" :key="a.ID">
               <div class="row">
-                <strong>{{ a.Name }}</strong
-                ><label class="toggle" v-if="a.Manual"
+                <strong>{{ a.Name }}</strong><label
+                  class="toggle"
+                  v-if="a.Manual"
                   ><input
                     type="checkbox"
                     :value="a.ID"
@@ -592,7 +722,7 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
           </template>
           <button class="primary" @click="panel = ''">完成</button>
         </template>
-        <form v-if="panel === '结算收银'" @submit.prevent="pay">
+        <form class="payment" v-if="panel === '结算收银'" @submit.prevent="pay">
           <div class="row due">
             应收金额<b>{{ preview }}</b>
           </div>
@@ -603,6 +733,15 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
               :class="{ selected: method === a }"
               @click="method = a"
             >
+              <component
+                :is="
+                  a === '现金'
+                    ? Banknote
+                    : a === '银行卡'
+                      ? CreditCard
+                      : Smartphone
+                "
+              />
               {{ a }}
             </button>
           </div>
@@ -616,12 +755,61 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
                 v-model="paid"
                 required
             /></label>
-            <p>找零 {{ yuan(cents(paid) - total) }}</p></template
+            <template v-if="quote">
+              <div class="actions tender">
+                <button
+                  v-for="(amount, i) in cashOptions"
+                  :key="amount"
+                  type="button"
+                  @click="paid = amount"
+                >
+                  {{ i ? "¥" + amount : "刚好" }}
+                </button>
+              </div>
+              <div
+                class="row change"
+                aria-live="polite"
+                :class="{ warn: total > cents(paid) }"
+              >
+                {{ total > cents(paid) ? "还需收款" : "找零" }}
+                <b>{{ yuan(Math.abs(cents(paid) - total)) }}</b>
+              </div>
+            </template></template
           >
+          <p v-else-if="online">
+            {{
+              s.Demo
+                ? "演示门店不支持真实支付。"
+                : !enabled
+                  ? "渠道未启用，请在管理端的支付配置中启用。"
+                  : "请顾客使用" +
+                    method +
+                    "扫描本单二维码，系统核实到账后自动入账。"
+            }}
+          </p>
           <p v-else>请先核对外部收款凭证。此操作仅记账，不会发起扣款。</p>
+          <p v-if="failure" class="warn" role="alert">{{ failure }}</p>
+          <p v-if="quote?.Result.NoRefund" class="warn">
+            该促销订单收款后不可退款
+          </p>
           <label>订单备注<input v-model="cart.note" maxlength="200" /></label>
-          <button class="primary" :disabled="busy || pricing || !quote">
-            {{ method === "现金" ? "确认收款" : "已到账，确认记账" }}
+          <button
+            class="primary"
+            :disabled="
+              busy ||
+              (online && (checking || !enabled || s.Demo)) ||
+              pricing ||
+              !quote ||
+              (method === '现金' && total > cents(paid))
+            "
+          >
+            {{
+              online
+                ? "生成" + method + "收款码"
+                : method === "现金"
+                  ? "确认收款"
+                  : "已到账，确认记账"
+            }}
           </button>
         </form>
       </div>
@@ -629,6 +817,47 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
   </main>
 </template>
 <style scoped>
+.gateway {
+  text-align: center;
+}
+.gateway strong {
+  display: block;
+  font: bold 32px Arial;
+  color: var(--g);
+  margin-top: 12px;
+}
+.gateway img {
+  width: min(100%, 280px);
+}
+.gateway p {
+  margin: 6px 0;
+}
+.gateway .actions {
+  margin-top: 20px;
+}
+.payment .due {
+  background: var(--light);
+  padding: 15px;
+  border-radius: 12px;
+}
+.payment .actions:not(.tender) button {
+  flex-direction: column;
+  gap: 4px;
+}
+.payment .change {
+  font-size: 17px;
+  padding: 6px 0;
+}
+.payment .change b {
+  font: bold 23px Arial;
+}
+.payment .tender {
+  flex-wrap: wrap;
+}
+.payment .tender button {
+  min-width: 60px;
+  color: var(--g);
+}
 .promoLink {
   background: #fff5e5;
   color: #975300;

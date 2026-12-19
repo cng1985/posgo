@@ -46,6 +46,12 @@ const { chromium } = require("playwright-core"),
     await p.locator(".dialog").waitFor({ state: "hidden" });
     console.log("created, searched and updated SKU");
     await p.goto(base);
+    await p.getByLabel("列表视图").click();
+    await p.locator(".products.compact").waitFor();
+    await click("新鲜水果");
+    assert.equal(await p.getByText("黄油牛角包", { exact: true }).count(), 0);
+    await click("全部");
+    await p.getByLabel("网格视图").click();
     await click("红富士苹果");
     await p.locator(".option").first().click();
     let scan = p.locator(".search input");
@@ -58,7 +64,11 @@ const { chromium } = require("playwright-core"),
     await p.locator(".dialog input").fill("2");
     await click("确认优惠");
     await p.keyboard.press("F8");
-    await p.locator(".dialog input").first().fill("20");
+    await p.locator(".dialog input").first().fill("10");
+    assert.match(await p.locator(".change").innerText(), /还需收款.*9\.20/s);
+    assert(await p.getByText("确认收款", { exact: true }).isDisabled());
+    await click("¥20");
+    assert.match(await p.locator(".change").innerText(), /找零.*0\.80/s);
     await click("确认收款");
     await wait("收款成功");
     assert.match(await p.locator("#receipt").innerText(), /19.20/);
@@ -66,6 +76,14 @@ const { chromium } = require("playwright-core"),
     await p.locator(".dialog input").fill("test");
     await click("已退款，确认入账");
     await p.getByText(/已退款 ·/).waitFor();
+    await p.keyboard.press("Escape");
+    if (await p.locator(".dialog").isVisible())
+      await p.getByLabel("关闭", { exact: true }).click();
+    await click("订单");
+    await p.getByLabel("订单状态").selectOption("已完成");
+    await wait("暂无符合条件的订单");
+    await p.getByLabel("订单状态").selectOption("已退款");
+    await wait("查看详情");
     console.log("paid and refunded");
     await p.goto(base + "admin/");
     await click("商品管理");

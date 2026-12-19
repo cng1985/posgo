@@ -2,9 +2,11 @@
 import { ref, computed, watch } from "vue";
 import {
   Store,
+  QrCode,
   Tags,
   ShoppingBag,
   Monitor,
+  Sprout,
   ReceiptText,
   Users,
   Clock3,
@@ -48,6 +50,7 @@ const nav = admin
       销售报表: ChartNoAxesCombined,
       商品管理: Package,
       促销管理: Tags,
+      支付配置: QrCode,
       订单: ReceiptText,
       会员: Users,
       员工管理: UserCog,
@@ -57,9 +60,11 @@ const nav = admin
   : { 收银台: Monitor, 订单: ReceiptText, 会员: Users, 交班: Clock3 };
 const login = ref({}),
   q = ref(""),
-  menu = ref(false);
+  menu = ref(false),
+  status = ref("");
 watch(page, () => {
   q.value = "";
+  status.value = "";
   menu.value = false;
   refresh().catch((e) => notify(e.message));
 });
@@ -67,10 +72,20 @@ const members = computed(() =>
   s.value.Members.filter((a) => (a.Name + a.Phone).includes(q.value)),
 );
 const orders = computed(() =>
-  s.value.Orders.filter((a) =>
-    [a.ID, a.Staff, a.Method, a.Note, ...a.Lines.map((l) => l.Name)]
-      .join(" ")
-      .includes(q.value),
+  s.value.Orders.filter(
+    (a) =>
+      (!status.value || status.value === (a.Refund ? "已退款" : "已完成")) &&
+      [
+        a.ID,
+        a.TradeID,
+        a.PaymentNo,
+        a.Staff,
+        a.Method,
+        a.Note,
+        ...a.Lines.map((l) => l.Name),
+      ]
+        .join(" ")
+        .includes(q.value),
   ),
 );
 function print() {
@@ -111,7 +126,7 @@ init();
   <div v-else class="app" :class="{ admin }">
     <header>
       <div class="logo">
-        <span><ShoppingBag :size="24" /></span>拾光{{ admin ? "管理" : "收银" }}
+        <span><Sprout /></span>拾光{{ admin ? "管理" : "收银" }}
       </div>
       <nav>
         <button
@@ -123,6 +138,14 @@ init();
         </button>
       </nav>
       <div class="grow"></div>
+      <button
+        v-if="!admin"
+        class="shift-status"
+        :class="{ closed: !shift }"
+        @click="page = '交班'"
+      >
+        {{ shift ? "已开班" : "未开班" }}
+      </button>
       <span class="store"><Store />拾光便利店</span>
       <button class="account" @click="menu = !menu">
         <b>{{ s.Me.Name.slice(-1) }}</b>{{ s.Me.Name
@@ -160,6 +183,16 @@ init();
       <div class="row">
         <h2>{{ page }}记录</h2>
         <div class="grow"></div>
+        <select
+          v-if="page === '订单'"
+          v-model="status"
+          aria-label="订单状态"
+          class="order-filter"
+        >
+          <option value="">全部状态</option>
+          <option>已完成</option>
+          <option>已退款</option>
+        </select>
         <input
           v-if="['订单', '会员'].includes(page)"
           v-model="q"
@@ -189,13 +222,20 @@ init();
             </tr>
           </thead>
           <tbody>
+            <tr v-if="!orders.length">
+              <td class="empty" colspan="7">暂无符合条件的订单</td>
+            </tr>
             <tr v-for="o in orders" @click="history(o.ID)">
               <td>#{{ o.ID }}</td>
               <td>{{ date(o.At) }}</td>
               <td>{{ o.Staff }}</td>
               <td>{{ o.Method }}</td>
               <td>{{ yuan(o.Total) }}</td>
-              <td>{{ o.Refund ? "已退款" : "已完成" }}</td>
+              <td>
+                <span class="order-state" :class="{ refunded: o.Refund }">{{
+                  o.Refund ? "已退款" : "已完成"
+                }}</span>
+              </td>
               <td><button>查看详情</button></td>
             </tr>
           </tbody>
@@ -330,6 +370,9 @@ init();
               {{ date(d.At) }} · {{ d.Staff }}
               {{ d.MemberID ? " · 会员 #" + d.MemberID : "" }}
             </p>
+            <p v-if="d.TradeID" style="overflow-wrap: anywhere">
+              商户单号 {{ d.PaymentNo }}<br />渠道流水 {{ d.TradeID }}
+            </p>
             <div class="row line" v-for="l in d.Lines">
               <span
                 >{{ l.Name }} {{ l.Spec }}<br /><small
@@ -346,8 +389,7 @@ init();
             </p>
             <template v-if="d.Benefit">
               <div v-for="h in d.Benefit.Hits" class="row">
-                <span>{{ h.Name }}</span
-                ><b>−{{ yuan(h.Saving) }}</b>
+                <span>{{ h.Name }}</span><b>−{{ yuan(h.Saving) }}</b>
               </div>
               <div v-if="d.Benefit.MemberSaving">
                 会员优惠 {{ yuan(d.Benefit.MemberSaving) }}

@@ -3,6 +3,7 @@ package dashboard
 import (
 	"context"
 	"fmt"
+	"github.com/cng1985/posgo/internal/modules/payment"
 	"github.com/cng1985/posgo/internal/modules/shared"
 	"github.com/cng1985/posgo/internal/platform/domain"
 	"github.com/cng1985/posgo/internal/platform/response"
@@ -18,6 +19,11 @@ func (r *Repository) Snapshot(ctx context.Context, x *DashboardSearch) (response
 	e := r.store.DB.WithContext(ctx).Transaction(func(t *gorm.DB) error {
 		if err := t.Where("disabled = ?", false).First(&s.Me, actor.ActorID).Error; err != nil {
 			return err
+		}
+		if !s.Demo {
+			if err := t.Model(&payment.Channel{}).Where("enabled = ?", true).Pluck("method", &s.PaymentMethods).Error; err != nil {
+				return err
+			}
 		}
 		q := t.Order("id desc")
 		p := t.Order("id")

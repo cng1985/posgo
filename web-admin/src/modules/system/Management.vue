@@ -1,4 +1,6 @@
 <script setup>
+import PaymentSettings from "../payment/Settings.vue";
+import { pic } from "../../../../shared/catalog";
 import Promotions from "../promotion/Promotions.vue";
 import { ref, computed, watch } from "vue";
 import {
@@ -7,7 +9,16 @@ import {
   ElRadioGroup,
   ElRadioButton,
 } from "element-plus";
-import { Plus, X, Download } from "lucide-vue-next";
+import {
+  Plus,
+  X,
+  Download,
+  Package,
+  Wallet,
+  TrendingUp,
+  Undo2,
+  ReceiptText,
+} from "lucide-vue-next";
 import {
   state as s,
   api,
@@ -177,7 +188,8 @@ async function exportCSV() {
 }
 </script>
 <template>
-  <Promotions v-if="page === '促销管理'" />
+  <PaymentSettings v-if="page === '支付配置'" />
+  <Promotions v-else-if="page === '促销管理'" />
   <main v-else class="listing panel">
     <div class="row">
       <h2>{{ page }}</h2>
@@ -224,7 +236,19 @@ async function exportCSV() {
               订单数: 'count',
             }"
           >
-            <small>{{ label }}</small>
+            <small
+              ><component
+                :is="
+                  {
+                    net: Wallet,
+                    gross: TrendingUp,
+                    refund: Undo2,
+                    count: ReceiptText,
+                  }[key]
+                "
+                :size="17"
+              />{{ label }}</small
+            >
             <h2>{{ key === "count" ? sum(key) : yuan(sum(key)) }}</h2>
           </div>
         </div>
@@ -278,13 +302,23 @@ async function exportCSV() {
           </thead>
           <tbody>
             <tr v-for="p in products" :key="p.ID">
-              <td>{{ p.Name }}</td>
+              <td>
+                <div class="sku-name">
+                  <span class="pic" :style="pic(p.Pic)"
+                    ><Package v-if="!p.Pic" /></span
+                  >{{ p.Name }}
+                </div>
+              </td>
               <td>{{ p.Spec }}</td>
               <td>{{ p.Code }}</td>
               <td>{{ p.Category }}</td>
               <td>{{ yuan(p.Price) }}</td>
               <td :class="{ warn: p.Stock <= 10 }">{{ p.Stock }}</td>
-              <td>{{ p.Hidden ? "下架" : "在售" }}</td>
+              <td>
+                <span class="order-state" :class="{ refunded: p.Hidden }">{{
+                  p.Hidden ? "下架" : "在售"
+                }}</span>
+              </td>
               <td>
                 <div class="row">
                   <button

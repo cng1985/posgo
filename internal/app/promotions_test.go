@@ -184,7 +184,7 @@ func TestPromotionUpgradeWithLegacySale(t *testing.T) {
 		"ALTER TABLE orders DROP COLUMN benefit",
 		"ALTER TABLE members DROP COLUMN points",
 		"DROP TABLE vouchers", "DROP TABLE campaigns",
-		"DELETE FROM revisions WHERE version = 3",
+		"DELETE FROM revisions WHERE version >= 3",
 	} {
 		if err = r.DB.Exec(query).Error; err != nil {
 			t.Fatal(err)

@@ -44,3 +44,10 @@
 ```
 
 Choice.Manual 是手动活动编号数组，Gifts 是活动编号到所选 SKU 编号的映射，每项活动最多选一种。Coupon 是现金券码。sale 原样提交上述字段及 Stamp、Total、Paid、Ticket、Note。不要把换购行追加到 Items。服务器在事务中重新定价和检查权益，有活动命中或抵券时必须带有效 Stamp。报价变化返回 409，重新试算并核对金额。相同 Ticket 的一致重试返回原订单。订单 Benefit 保存命中活动编号、版本、名称、节省额、会员折扣、积分、抵券额、发券信息和禁退标记。
+
+## 扫码收款
+
+- 管理端 POST `/api/admin/payments/settings` 读取 Ready、Channels。POST `/api/admin/payments/save` 以 payment:manage 权限提交 Method、Version、Enabled、NotifyBase、AppID、PrivateKey、PublicKey。微信额外要求 Merchant、Serial、PublicID 和 APIKey。首版传 Version 0，修改传当前版本。响应不回显 PrivateKey、APIKey。state 的 PaymentMethods 只列出已启用的渠道名。
+- POST `/api/payments/start` 要求 order:sale 及有效班次。沿用 sale 输入，Method 为微信或支付宝，必须有报价 Stamp，Paid 与 Total 均填应收分。服务端重新计价，Ticket 对应唯一支付尝试。响应含 Number、Ticket、Method、Status、Total、Image、Message、OrderID。Image 是待付款二维码 PNG 数据 URI。
+- POST `/api/payments/status` 按 Ticket 查本人记录，空请求查本人待支付，Cancel 为 true 时先核实再关单。Status 为空表示未找到，pending 继续查单，paid 读取 OrderID，closed 保留购物车并换新 Ticket。失败或超时不可据此判定顾客未付款。
+- 通知入口和运维边界见[支付配置与验收](../acceptance/payments.md)。回调只作为验签后的查单触发器。支付单行锁保证通知和轮询并发时只生成一次销售订单。小票展示 PaymentNo 和 TradeID。

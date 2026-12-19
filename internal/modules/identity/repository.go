@@ -2,10 +2,12 @@ package identity
 
 import (
 	"context"
+	"github.com/cng1985/posgo/internal/modules/payment"
 	"github.com/cng1985/posgo/internal/modules/shared"
 	fault "github.com/cng1985/posgo/internal/platform/errors"
 	"github.com/cng1985/posgo/internal/platform/response"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type Repository struct{ store *shared.Store }
@@ -24,8 +26,17 @@ func (r *Repository) Toggle(ctx context.Context, x *IdentityToggleRequest) (resp
 	return r.store.Write(ctx, x.ID, func(t *gorm.DB, u shared.User, id *int) error {
 
 		var a User
-		if x.ID <= 0 || x.ID == u.ID || t.First(&a, x.ID).Error != nil {
+		if x.ID <= 0 || x.ID == u.ID || t.Clauses(clause.Locking{Strength: "UPDATE"}).First(&a, x.ID).Error != nil {
 			return fault.Invalid("不能操作此账号")
+		}
+		if !a.Disabled {
+			var n int64
+			if e := t.Model(&payment.Intent{}).Where("staff = ? AND status = ?", a.Name, payment.Pending).Count(&n).Error; e != nil {
+				return e
+			}
+			if n > 0 {
+				return fault.Invalid("员工有待确认的收款，请先完成查单")
+			}
 		}
 		if err := t.Model(&a).Update("disabled", !a.Disabled).Error; err != nil {
 			return err

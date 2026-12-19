@@ -92,7 +92,7 @@ func TestMemberShift(t *testing.T) {
 	}
 	x.MemberID = id
 	x.Total = 846
-	x.Method = "微信"
+	x.Method = "银行卡"
 	x.Paid = 846
 	if _, e = r.write(u, "sale", x); e != nil {
 		t.Fatal(e)
