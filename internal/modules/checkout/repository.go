@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cng1985/posgo/internal/modules/promotion"
 	"github.com/cng1985/posgo/internal/modules/shared"
 	fault "github.com/cng1985/posgo/internal/platform/errors"
 	"github.com/cng1985/posgo/internal/platform/response"
@@ -66,7 +67,7 @@ func (r *Repository) Sale(ctx context.Context, x *CheckoutSaleRequest) (response
 		if shift.ID == 0 {
 			return fault.Invalid("请先开班")
 		}
-		return settle(t, u, &shift, "sale", settlement{MemberID: x.MemberID, Discount: x.Discount, Paid: x.Paid, Total: x.Total, Method: x.Method, Ticket: x.Ticket, Note: x.Note, Items: x.Items}, id)
+		return settle(t, u, &shift, "sale", settlement{Choice: x.Choice, Stamp: x.Stamp, MemberID: x.MemberID, Discount: x.Discount, Paid: x.Paid, Total: x.Total, Method: x.Method, Ticket: x.Ticket, Note: x.Note, Items: x.Items}, id)
 	})
 }
 func (r *Repository) Refund(ctx context.Context, x *CheckoutRefundRequest) (response.Response[int], error) {
@@ -89,6 +90,9 @@ func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *in
 	if op == "refund" {
 		if x.ID <= 0 || x.Note == "" || t.Clauses(clause.Locking{Strength: "UPDATE"}).First(&o, x.ID).Error != nil || o.Refund != nil || (!u.Admin && o.Staff != u.Name) {
 			return fault.Invalid("请检查订单权限、状态及退款原因")
+		}
+		if err := promotion.Reverse(t, &o); err != nil {
+			return err
 		}
 		for _, l := range o.Lines {
 			if err := t.Model(&shared.SKU{}).Where("id = ?", l.ID).Update("stock", gorm.Expr("stock + ?", l.Qty)).Error; err != nil {
@@ -116,19 +120,19 @@ func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *in
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		if x.MemberID != 0 && t.First(&shared.Member{}, x.MemberID).Error != nil {
-			return fault.Invalid("会员不存在")
+		quote, err := promotion.Price(t, promotion.QuoteRequest{Items: x.Items, MemberID: x.MemberID, Discount: x.Discount, Method: x.Method, Choice: x.Choice}, true)
+		if err != nil {
+			return err
 		}
-		o = Order{Ticket: x.Ticket, At: time.Now().UTC(), Staff: u.Name, Method: x.Method, Note: x.Note, ShiftID: s.ID, MemberID: x.MemberID, Paid: x.Paid, Discount: x.Discount}
-		seen := map[int]bool{}
-		for _, l := range x.Items {
+		if (x.Stamp != "" || len(quote.Result.Hits) > 0 || quote.Result.Credit > 0) && x.Stamp != quote.Stamp {
+			return fault.New(409, "促销已变化，请重新试算后确认")
+		}
+		quote.Result.Stamp = x.Stamp
+		o = Order{Benefit: quote.Result, Ticket: x.Ticket, At: time.Now().UTC(), Staff: u.Name, Method: x.Method, Note: x.Note, ShiftID: s.ID, MemberID: x.MemberID, Paid: x.Paid, Discount: x.Discount}
+		for _, l := range append(slices.Clone(x.Items), quote.Gifts...) {
 			if l.ID <= 0 {
 				return fault.Invalid("无效商品编号")
 			}
-			if seen[l.ID] {
-				return fault.Invalid("请合并相同 SKU")
-			}
-			seen[l.ID] = true
 			var p shared.SKU
 			if l.Qty < 1 || l.Qty > 9999 || t.Clauses(clause.Locking{Strength: "UPDATE"}).First(&p, l.ID).Error != nil || p.Hidden || p.Stock < l.Qty || p.Price != l.Price {
 				return fault.Invalid("商品已变更或库存不足，请刷新并重新选购")
@@ -136,17 +140,17 @@ func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *in
 			if err := t.Model(&p).Update("stock", p.Stock-l.Qty).Error; err != nil {
 				return err
 			}
-			o.Total += p.Price * l.Qty
+
 			o.Lines = append(o.Lines, Line{ID: p.ID, Qty: l.Qty, Price: p.Price, Pic: p.Pic, Name: p.Name, Spec: p.Spec, Code: p.Code})
 		}
-		if x.MemberID != 0 {
-			o.Total = (o.Total*95 + 50) / 100
-		}
-		o.Total -= x.Discount
+		o.Total = quote.Total
 		if !money(x.Discount) || o.Total < 1 || x.Total != o.Total || !money(x.Paid) || x.Paid < o.Total || (o.Method != "现金" && o.Paid != o.Total) {
 			return fault.Invalid("收款或优惠金额有误")
 		}
 		if err := t.Create(&o).Error; err != nil {
+			return err
+		}
+		if err := promotion.Record(t, &o, x.Choice); err != nil {
 			return err
 		}
 	}
@@ -180,10 +184,10 @@ func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *in
 
 // Only an identical retry may reuse a checkout receipt.
 func sameSale(o Order, x settlement) bool {
-	if o.MemberID != x.MemberID || o.Method != x.Method || o.Paid != x.Paid || o.Discount != x.Discount || o.Total != x.Total || o.Note != x.Note || len(o.Lines) != len(x.Items) {
+	if o.MemberID != x.MemberID || o.Method != x.Method || o.Paid != x.Paid || o.Discount != x.Discount || o.Total != x.Total || o.Note != x.Note || o.Benefit.ChoiceKey != x.Choice.Key() || o.Benefit.Stamp != x.Stamp || len(o.Lines)-o.Benefit.ExtraLines != len(x.Items) {
 		return false
 	}
-	for i, l := range o.Lines {
+	for i, l := range o.Lines[:len(x.Items)] {
 		other := x.Items[i]
 		if l.ID != other.ID || l.Qty != other.Qty || l.Price != other.Price {
 			return false

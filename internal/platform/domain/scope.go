@@ -13,8 +13,8 @@ func With(ctx context.Context, s Scope) context.Context { return context.WithVal
 func From(ctx context.Context) Scope                    { s, _ := ctx.Value(key{}).(Scope); return s }
 
 var grants = map[string]map[string]bool{
-	"cashier": {"dashboard:read": true, "member:create": true, "shift:open": true, "shift:close": true, "order:sale": true, "order:refund": true, "product:read": true},
-	"admin":   {"dashboard:read": true, "member:create": true, "shift:open": true, "shift:close": true, "order:sale": true, "order:refund": true, "product:read": true, "product:write": true, "report:export": true, "inventory:adjust": true, "inventory:read": true, "account:create": true, "account:toggle": true, "audit:read": true},
+	"cashier": {"promotion:quote": true, "dashboard:read": true, "member:create": true, "shift:open": true, "shift:close": true, "order:sale": true, "order:refund": true, "product:read": true},
+	"admin":   {"promotion:quote": true, "dashboard:read": true, "member:create": true, "shift:open": true, "shift:close": true, "order:sale": true, "order:refund": true, "product:read": true, "promotion:manage": true, "product:write": true, "report:export": true, "inventory:adjust": true, "inventory:read": true, "account:create": true, "account:toggle": true, "audit:read": true},
 }
 
 func (s Scope) Allows(p string) bool {

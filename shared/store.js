@@ -79,7 +79,7 @@ export async function init() {
     ready.value = true;
   }
 }
-export async function send(op, data = {}, done) {
+export async function send(op, data = {}, done, failed) {
   if (busy.value) return;
   busy.value = true;
   try {
@@ -96,6 +96,7 @@ export async function send(op, data = {}, done) {
     else notify("操作成功");
   } catch (e) {
     notify(e.message);
+    failed?.(e);
   } finally {
     busy.value = false;
   }

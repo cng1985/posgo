@@ -47,3 +47,11 @@ unset initial_password
 3. 从旧版升级先停服，保存原程序、配置和完整数据库的一致性备份。复制根目录 posgo.db 到空的 data/app.db，演示库对应 data/demo.db。存在日志或 WAL 文件时用 SQLite 在线备份接口生成一致性文件。不要覆盖新库。先在副本核验迁移记录、订单数、班次余额与库存，再切换。失败时先停服，恢复同一时点的程序、配置和数据库，避免旧程序直连新结构。恢复后复核会话和升级期间的外部收款。重置管理员密码需停服后安全注入 POS_ADMIN_PASSWORD，执行 ./posgo --reset-admin，完成后移除变量。
 4. 只构建单端可执行 node scripts/build-frontend.mjs web --install 或将 web 换为 web-admin。发布使用 node scripts/release.mjs 1.1.0 linux/amd64 或 Windows 的 scripts/build-platforms.cmd。每次使用新的版本号，产物位于 release。发布前检查配置模板无真实凭据。包内 SHA256SUMS 用于传输完整性检查，须另行验证发布来源。
 5. 解压 Linux 包，执行 sh posgo.sh start、status、logs、restart 或 stop。systemd 部署先准备 root 专用 /etc/posgo.env，首次提供 POS_ADMIN_PASSWORD。在已备份的目标机上执行 sh install-linux.sh。程序安装至 /opt/posgo，数据目录 /var/lib/posgo。自定义端口时设置 POS_READY_URL。升级保留配置，旧二进制和 Unit 以 .previous 保存。恢复 Unit 后执行 systemctl daemon-reload，再启动和检查就绪。
+
+## 单店促销
+
+进入管理端的「促销管理」，选择满减、分级折扣或买高赠低模板，也可新建活动。核对有效期、商品范围、会员条件和收款渠道后保存。新活动默认启用，模板本身不影响售价。活动按北京时间执行，数字越小优先级越高。
+
+收银台加购后自动试算，点击「促销明细」可参加手动活动、选赠品或输入现金券码。变更会员、商品和支付方式后请核对应收。赠券码打印在小票上，限后续订单一次使用。会员券须关联原会员。退发券单前要先退用券单，整单退款会同步撤回活动积分和赠券、恢复已用券及库存。
+
+升级前停写并备份数据库。启动时第 3 版迁移增加促销、现金券、会员积分和订单权益快照。详见[接口契约](docs/api/contracts.md)和[促销验收](docs/acceptance/promotions.md)。

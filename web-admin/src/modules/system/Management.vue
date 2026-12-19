@@ -1,4 +1,5 @@
 <script setup>
+import Promotions from "../promotion/Promotions.vue";
 import { ref, computed, watch } from "vue";
 import {
   ElSwitch,
@@ -176,7 +177,8 @@ async function exportCSV() {
 }
 </script>
 <template>
-  <main class="listing panel">
+  <Promotions v-if="page === '促销管理'" />
+  <main v-else class="listing panel">
     <div class="row">
       <h2>{{ page }}</h2>
       <input

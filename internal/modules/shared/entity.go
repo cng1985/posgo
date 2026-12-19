@@ -23,9 +23,10 @@ type SKU struct {
 	Hidden            bool
 }
 type Member struct {
-	ID    int
-	Name  string
-	Phone string `gorm:"size:128;uniqueIndex"`
+	Points int `gorm:"not null;default:0"`
+	ID     int
+	Name   string
+	Phone  string `gorm:"size:128;uniqueIndex"`
 }
 type Shift struct {
 	ID                         int
@@ -39,6 +40,7 @@ type Line struct {
 	Name, Spec, Code    string
 }
 type Order struct {
+	Benefit                                  Benefit `gorm:"serializer:json;type:text"`
 	ID                                       int
 	Ticket                                   string `gorm:"size:128;uniqueIndex"`
 	At                                       time.Time
@@ -62,4 +64,18 @@ type Movement struct {
 	Code, Staff, Reason string
 	Delta, Balance      int
 	At                  time.Time
+}
+
+type PromotionHit struct {
+	ID, Version, Saving int
+	Name                string
+}
+type Benefit struct {
+	Hits                                          []PromotionHit
+	Savings, MemberSaving, Points, Credit, Issued int
+	IssuedCode                                    string
+	ChoiceKey                                     string `json:",omitempty"`
+	NoRefund                                      bool
+	Stamp                                         string
+	ExtraLines                                    int
 }

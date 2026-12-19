@@ -2,9 +2,11 @@ package app
 
 import (
 	"fmt"
+	"github.com/cng1985/posgo/internal/modules/promotion"
 	"github.com/cng1985/posgo/internal/modules/shared"
 	"github.com/cng1985/posgo/internal/platform/config"
 	"github.com/cng1985/posgo/internal/platform/database"
+	"github.com/cng1985/posgo/internal/platform/response"
 	"github.com/cng1985/posgo/migrations"
 	"os"
 	"testing"
@@ -70,6 +72,21 @@ func TestNetworkDatabase(t *testing.T) {
 	var p shared.SKU
 	if err = r.DB.First(&p, 1).Error; err != nil || p.Stock != 1 {
 		t.Fatal("refund inventory", err)
+	}
+	var out response.Response[int]
+	a := campaign("voucher", promotion.Tier{Min: 500, Value: 100})
+	if e = r.call(adminUser(t, r), "promotions/save", a, &out); e != nil {
+		t.Fatal(e)
+	}
+	q, sale := quoted(t, r, u, promotion.QuoteRequest{Method: "现金", Items: []Line{{ID: 1, Qty: 1, Price: 890}}}, "promo-network")
+	if q.Result.Issued != 100 {
+		t.Fatal(q)
+	}
+	if e = r.call(u, "sale", sale, &out); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = r.write(u, "refund", Request{ID: out.Data, Note: "撤回赠券"}); e != nil {
+		t.Fatal(e)
 	}
 	p.ID = 0
 	if r.DB.Create(&p).Error == nil {

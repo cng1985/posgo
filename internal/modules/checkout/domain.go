@@ -1,8 +1,12 @@
 package checkout
 
+import "github.com/cng1985/posgo/internal/modules/promotion"
+
 type CheckoutOpenRequest struct{ Opening int }
 type CheckoutCloseRequest struct{ ID, Actual, Total int }
 type CheckoutSaleRequest struct {
+	Choice                          promotion.Choice
+	Stamp                           string
 	MemberID, Discount, Paid, Total int
 	Method, Ticket, Note            string
 	Items                           []Line
@@ -12,6 +16,8 @@ type CheckoutRefundRequest struct {
 	Note string
 }
 type settlement struct {
+	Choice                              promotion.Choice
+	Stamp                               string
 	ID, MemberID, Discount, Paid, Total int
 	Method, Ticket, Note                string
 	Items                               []Line

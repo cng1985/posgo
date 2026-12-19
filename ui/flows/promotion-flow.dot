@@ -1,0 +1,13 @@
+digraph promotion{
+graph [rankdir=TB,bgcolor="white",pad=.35]
+node [fontname="Noto Sans CJK SC",shape=box,style="rounded,filled",fillcolor="#e7f7ee",color="#00845e",margin=".22,.13"]
+edge [fontname="Noto Sans CJK SC",color="#346559"]
+"管理端 · 促销管理\n筛选 / 新建 / 编辑 / 启停"->"选择类型、有效期与范围\n设置阶梯、叠加及退款规则"->"校验权限并保存版本"
+"收银台 · 选购 / 关联会员 / 取单"->"促销试算"
+"校验权限并保存版本"->"促销试算"
+"促销试算"->"捆绑优先级 → 整单门槛 → 权益"->"促销明细 · 手选 / 领赠品 / 用券"
+"促销明细 · 手选 / 领赠品 / 用券"->"促销试算" [label="变更"]
+"促销明细 · 手选 / 领赠品 / 用券"->"结算复核"
+"结算复核"->"促销试算" [label="失效或库存不足"]
+"结算复核"->"原子提交 · 扣库、记账、积分、券"->"收据 · 活动与实付明细"->"退款资格检查 → 冲销与恢复"
+}

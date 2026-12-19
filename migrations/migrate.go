@@ -3,6 +3,7 @@ package migrations
 
 import (
 	"fmt"
+	"github.com/cng1985/posgo/internal/modules/promotion"
 	"github.com/cng1985/posgo/internal/modules/shared"
 	"gorm.io/gorm"
 	"time"
@@ -24,7 +25,7 @@ func Apply(db *gorm.DB) error {
 	if err := db.Order("version desc").Limit(1).Find(&latest).Error; err != nil {
 		return err
 	}
-	steps := []func(*gorm.DB) error{baseline, auditIndex}
+	steps := []func(*gorm.DB) error{baseline, auditIndex, promotions}
 	if latest.Version > len(steps) {
 		return fmt.Errorf("database revision %d is newer than binary", latest.Version)
 	}
@@ -65,6 +66,28 @@ func auditIndex(db *gorm.DB) error {
 	}
 	if !m.HasIndex(l, "RequestID") {
 		return m.CreateIndex(l, "RequestID")
+	}
+	return nil
+}
+
+func promotions(db *gorm.DB) error {
+	m := db.Migrator()
+	for _, table := range []any{&promotion.Campaign{}, &promotion.Voucher{}} {
+		if !m.HasTable(table) {
+			if e := m.CreateTable(table); e != nil {
+				return e
+			}
+		}
+	}
+	for _, field := range []struct {
+		model any
+		name  string
+	}{{&shared.Order{}, "Benefit"}, {&shared.Member{}, "Points"}} {
+		if !m.HasColumn(field.model, field.name) {
+			if e := m.AddColumn(field.model, field.name); e != nil {
+				return e
+			}
+		}
 	}
 	return nil
 }

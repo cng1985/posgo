@@ -73,7 +73,7 @@ func (r *Repository) call(u User, op string, x any, out any) error {
 		return e
 	}
 	prefix, cookie := "/api/", "posgo"
-	if op == "stock" || op == "product" || op == "toggle" || op == "history" {
+	if op == "stock" || op == "product" || op == "toggle" || op == "history" || op == "promotions/save" || op == "promotions/search" {
 		prefix += "admin/"
 		cookie += "Admin"
 	}

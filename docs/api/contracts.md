@@ -19,3 +19,28 @@
 ## 兼容方案
 
 原接口保留 PascalCase、数字 ID、人民币分和整数数量，避免旧客户端误算。sale 的 Ticket 相同且参数一致时读取已有收据。查询 /api/admin/products/search 传入 {"page":1,"size":20,"keyword":"牛奶","low":false}，返回顶层 code、msg、data、total、page、page_size。商品 id、stock 为十进制字符串，price 为两位小数元，管理端额外提供 hidden。更新、库存和流水兼容两种 ID 输入。未迁移的接口在单独版本评审前不切换字段单位。时间为带时区 RFC3339，报表按浏览器当地日期分组。
+
+## 单店促销
+
+|POST 路径|权限|请求和响应|
+|---|---|---|
+|/api/admin/promotions/search|promotion:manage|Page、Size（1–100）、Keyword，按 ID 倒序分页|
+|/api/admin/promotions/save|promotion:manage|ID 为十进制字符串，新建用 "0"、Version 为 0。提交完整 Rule，返回数字 ID。修改需原版本，版本冲突返回 409，类型不可改。启停修改 Enabled，写入审计|
+|/api/promotions/quote、/api/admin/promotions/quote|promotion:quote|输入购物车，返回 Subtotal、Total、Options、Offers、Gifts、Result 和 Stamp。试算不预留库存或锁定权益|
+
+促销与原收银链路共用整数分、数字 SKU 和会员编号。Rule 的 Start、End 使用 YYYY-MM-DD，From、Until 使用 HH:mm，Days 从星期日 0 起，均按北京时间且包含端点。Audience 可取 all、member、guest。SKUs 与 Categories 二选一，两者均空表示全店。Tiers 按 Min 升序，金额类 Min 用分，件数类用件，折扣 Value 用基点（8000 为八折）。Gifts 是候选 SKU，GiftQty 是数量，GiftPrice 是每件换购价。
+
+|Kind|含义|
+|---|---|
+|rate、bundle、unit、minus|满件折扣、组合总价、单件价、满件减额，可另设 Extra 减额|
+|rank、gift|逐件折扣、买高赠低|
+|reduce、discount、voucher|满额立减、满额折扣、赠现金券|
+|exchange、credit|定价换购（含免费）、满购额度抵换购款|
+
+试算请求示例
+
+```json
+{"Items":[{"ID":1,"Price":890,"Qty":2}],"MemberID":0,"Discount":0,"Method":"现金","Choice":{"Manual":[],"Gifts":{},"Coupon":""}}
+```
+
+Choice.Manual 是手动活动编号数组，Gifts 是活动编号到所选 SKU 编号的映射，每项活动最多选一种。Coupon 是现金券码。sale 原样提交上述字段及 Stamp、Total、Paid、Ticket、Note。不要把换购行追加到 Items。服务器在事务中重新定价和检查权益，有活动命中或抵券时必须带有效 Stamp。报价变化返回 409，重新试算并核对金额。相同 Ticket 的一致重试返回原订单。订单 Benefit 保存命中活动编号、版本、名称、节省额、会员折扣、积分、抵券额、发券信息和禁退标记。

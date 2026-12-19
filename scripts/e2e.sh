@@ -14,3 +14,4 @@ for i in {1..60}; do
 done
 grep -q 'RUNNING' "$work/server.log" || { cat "$work/server.log"; exit 1; }
 node scripts/smoke.cjs
+node scripts/promotion-smoke.cjs

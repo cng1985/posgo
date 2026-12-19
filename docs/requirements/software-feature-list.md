@@ -11,3 +11,13 @@
 |F5|member 双端|两种角色|会员登记与关联|P1|implemented，手机号唯一|
 |F6|dashboard web-admin|管理员|汇总、CSV、操作日志|P1|implemented，按退款日记账|
 |F7|平台|运维|配置、迁移、构建、备份与恢复|P0|reviewed，见验收记录|
+
+## 1.2 单店促销 · 2026-12-19
+
+维护与技术复核 Codex，参考商品部促销手册。关联 promotion、checkout、dashboard、member。范围及验证见 software-requirements.md。
+
+|编号|模块及使用端|角色|功能 / 依赖|优先级|验收点|
+|---|---|---|---|---|---|
+|P1|promotion 管理端|管理员|活动编辑、启停、时间、SKU 和类别范围、会员、支付渠道、优先级|P0|未授权拒绝，变更留痕|
+|P2|promotion 业务端|店员|自动试算、手选、捆绑与整单、双向叠加|P0|手册算例与结账一致|
+|P3|checkout 双端|当班员工|赠品换购、现金券、积分、收据、冲销|P0|库存、权益和金额原子更新|

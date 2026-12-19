@@ -2,6 +2,7 @@
 import { ref, computed, watch } from "vue";
 import {
   Store,
+  Tags,
   ShoppingBag,
   Monitor,
   ReceiptText,
@@ -46,6 +47,7 @@ const nav = admin
   ? {
       销售报表: ChartNoAxesCombined,
       商品管理: Package,
+      促销管理: Tags,
       订单: ReceiptText,
       会员: Users,
       员工管理: UserCog,
@@ -204,6 +206,7 @@ init();
               <th>姓名</th>
               <th>手机号</th>
               <th>会员折扣</th>
+              <th>积分</th>
               <th>{{ admin ? "累计" : "本人经手" }}消费</th>
             </tr>
           </thead>
@@ -212,6 +215,7 @@ init();
               <td>{{ a.Name }}</td>
               <td>{{ a.Phone }}</td>
               <td>9.5 折</td>
+              <td>{{ a.Points }}</td>
               <td>
                 {{
                   yuan(
@@ -340,6 +344,26 @@ init();
               }}
               {{ d.Note }}
             </p>
+            <template v-if="d.Benefit">
+              <div v-for="h in d.Benefit.Hits" class="row">
+                <span>{{ h.Name }}</span
+                ><b>−{{ yuan(h.Saving) }}</b>
+              </div>
+              <div v-if="d.Benefit.MemberSaving">
+                会员优惠 {{ yuan(d.Benefit.MemberSaving) }}
+              </div>
+              <div v-if="d.Benefit.Credit">
+                现金券抵扣 {{ yuan(d.Benefit.Credit) }}
+              </div>
+              <div v-if="d.Benefit.Points">
+                {{ d.Refund ? "已撤销" : "赠送" }} {{ d.Benefit.Points }} 积分
+              </div>
+              <div v-if="d.Benefit.Issued">
+                赠券 {{ yuan(d.Benefit.Issued) }} ·
+                {{ d.Refund ? "已作废" : d.Benefit.IssuedCode }}
+              </div>
+              <p v-if="d.Benefit.NoRefund" class="warn">促销订单不可退款</p>
+            </template>
             <h3>{{ d.Method }} · {{ yuan(d.Total) }}</h3>
             <p>实收 {{ yuan(d.Paid) }}　找零 {{ yuan(d.Paid - d.Total) }}</p>
             <p v-if="d.Refund">
@@ -348,7 +372,7 @@ init();
           </section>
           <div class="row">
             <button
-              v-if="!d.Refund"
+              v-if="!d.Refund && !d.Benefit?.NoRefund"
               @click="
                 shift
                   ? show('整单退款', { ID: d.ID, Total: d.Total })
