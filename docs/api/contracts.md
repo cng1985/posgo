@@ -51,3 +51,9 @@ Choice.Manual 是手动活动编号数组，Gifts 是活动编号到所选 SKU �
 - POST `/api/payments/start` 要求 order:sale 及有效班次。沿用 sale 输入，Method 为微信或支付宝，必须有报价 Stamp，Paid 与 Total 均填应收分。服务端重新计价，Ticket 对应唯一支付尝试。响应含 Number、Ticket、Method、Status、Total、Image、Message、OrderID。Image 是待付款二维码 PNG 数据 URI。
 - POST `/api/payments/status` 按 Ticket 查本人记录，空请求查本人待支付，Cancel 为 true 时先核实再关单。Status 为空表示未找到，pending 继续查单，paid 读取 OrderID，closed 保留购物车并换新 Ticket。失败或超时不可据此判定顾客未付款。
 - 通知入口和运维边界见[支付配置与验收](../acceptance/payments.md)。回调只作为验签后的查单触发器。支付单行锁保证通知和轮询并发时只生成一次销售订单。小票展示 PaymentNo 和 TradeID。
+
+## 顾客资料和小票
+
+收银端与管理端的 member 接口兼容原 Name、Phone，新增可选 Birthday（YYYY-MM-DD）、Remark（最多 200 字）。POST member/update 使用 member:update 权限，提交完整资料及 state 返回的 ID、Version。资料版本冲突或手机号重复返回 409。修改不覆盖积分，审计只记录顾客编号。
+
+小票列表基于 state 已授权的 Orders、本地日期和当前顾客档案过滤，每页 20 张。小票补打只读，不触发销售或退款。关联顾客后价格仍由后端试算。

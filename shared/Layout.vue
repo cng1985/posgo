@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, watch } from "vue";
+import Records from "./Records.vue";
 import {
   Store,
   QrCode,
@@ -17,9 +18,7 @@ import {
   UserCog,
   ClipboardList,
   ArrowLeftRight,
-  Search,
   Printer,
-  Plus,
   LogOut,
   RefreshCw,
 } from "lucide-vue-next";
@@ -59,43 +58,23 @@ const nav = admin
     }
   : { 收银台: Monitor, 订单: ReceiptText, 会员: Users, 交班: Clock3 };
 const login = ref({}),
-  q = ref(""),
   menu = ref(false),
-  status = ref("");
+  register = ref();
 watch(page, () => {
-  q.value = "";
-  status.value = "";
   menu.value = false;
   refresh().catch((e) => notify(e.message));
 });
-const members = computed(() =>
-  s.value.Members.filter((a) => (a.Name + a.Phone).includes(q.value)),
-);
-const orders = computed(() =>
-  s.value.Orders.filter(
-    (a) =>
-      (!status.value || status.value === (a.Refund ? "已退款" : "已完成")) &&
-      [
-        a.ID,
-        a.TradeID,
-        a.PaymentNo,
-        a.Staff,
-        a.Method,
-        a.Note,
-        ...a.Lines.map((l) => l.Name),
-      ]
-        .join(" ")
-        .includes(q.value),
-  ),
-);
-function print() {
-  window.print();
+function attach(id) {
+  if (register.value?.attachCustomer(id)) page.value = "收银台";
 }
-function history(id) {
+function reopenReceipt(id) {
   show(
     "订单详情",
-    s.value.Orders.find((a) => a.ID === id),
+    s.value.Orders.find((o) => o.ID === id),
   );
+}
+function print() {
+  window.print();
 }
 init();
 </script>
@@ -134,7 +113,9 @@ init();
           :class="{ active: page === key }"
           @click="page = key"
         >
-          <component :is="icon" />{{ key }}
+          <component :is="icon" />{{
+            admin ? key : { 订单: "小票列表", 会员: "顾客资料" }[key] || key
+          }}
         </button>
       </nav>
       <div class="grow"></div>
@@ -174,149 +155,51 @@ init();
     </header>
     <component
       :is="view"
+      ref="register"
       v-show="!['订单', '会员', '交班', '班次'].includes(page)"
     />
-    <main
-      v-if="['订单', '会员', '交班', '班次'].includes(page)"
-      class="panel listing"
-    >
-      <div class="row">
-        <h2>{{ page }}记录</h2>
-        <div class="grow"></div>
-        <select
-          v-if="page === '订单'"
-          v-model="status"
-          aria-label="订单状态"
-          class="order-filter"
-        >
-          <option value="">全部状态</option>
-          <option>已完成</option>
-          <option>已退款</option>
-        </select>
-        <input
-          v-if="['订单', '会员'].includes(page)"
-          v-model="q"
-          :placeholder="
-            page === '订单' ? '搜索单号、商品、收银员' : '搜索会员姓名、手机号'
-          "
-        />
-        <button
-          v-if="page === '会员'"
-          class="primary"
-          @click="show('新增会员')"
-        >
-          <Plus />新增会员
-        </button>
-      </div>
+    <Records v-if="['订单', '会员'].includes(page)" @attach="attach" />
+    <main v-if="['交班', '班次'].includes(page)" class="panel listing">
+      <h2>{{ page }}记录</h2>
       <div class="scroll">
-        <table v-if="page === '订单'">
+        <div class="row shift">
+          <strong>{{
+            shift ? "当前班次 · " + date(shift.Start) : "尚未开班"
+          }}</strong><span v-if="shift"
+            >应有现金 {{ yuan(shift.Opening + shift.Cash) }}</span
+          >
+          <div class="grow"></div>
+          <button
+            class="primary"
+            @click="show(shift ? '交班结算' : '开班', { amount: 0 })"
+          >
+            {{ shift ? "交班结算" : "开班" }}
+          </button>
+        </div>
+        <table>
           <thead>
             <tr>
-              <th>订单号</th>
-              <th>时间</th>
               <th>收银员</th>
-              <th>收款方式</th>
-              <th>金额</th>
-              <th>状态</th>
-              <th></th>
+              <th>开班</th>
+              <th>交班</th>
+              <th>备用金</th>
+              <th>净收</th>
+              <th>现金净收</th>
+              <th>长短款</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-if="!orders.length">
-              <td class="empty" colspan="7">暂无符合条件的订单</td>
-            </tr>
-            <tr v-for="o in orders" @click="history(o.ID)">
-              <td>#{{ o.ID }}</td>
-              <td>{{ date(o.At) }}</td>
-              <td>{{ o.Staff }}</td>
-              <td>{{ o.Method }}</td>
-              <td>{{ yuan(o.Total) }}</td>
-              <td>
-                <span class="order-state" :class="{ refunded: o.Refund }">{{
-                  o.Refund ? "已退款" : "已完成"
-                }}</span>
-              </td>
-              <td><button>查看详情</button></td>
+            <tr v-for="a in s.Shifts">
+              <td>{{ a.Staff }}</td>
+              <td>{{ date(a.Start) }}</td>
+              <td>{{ a.End ? date(a.End) : "当班中" }}</td>
+              <td>{{ yuan(a.Opening) }}</td>
+              <td>{{ yuan(a.Net) }}</td>
+              <td>{{ yuan(a.Cash) }}</td>
+              <td>{{ a.End ? yuan(a.Actual - a.Opening - a.Cash) : "—" }}</td>
             </tr>
           </tbody>
         </table>
-        <table v-else-if="page === '会员'">
-          <thead>
-            <tr>
-              <th>姓名</th>
-              <th>手机号</th>
-              <th>会员折扣</th>
-              <th>积分</th>
-              <th>{{ admin ? "累计" : "本人经手" }}消费</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="a in members">
-              <td>{{ a.Name }}</td>
-              <td>{{ a.Phone }}</td>
-              <td>9.5 折</td>
-              <td>{{ a.Points }}</td>
-              <td>
-                {{
-                  yuan(
-                    s.Orders.filter(
-                      (o) => o.MemberID === a.ID && !o.Refund,
-                    ).reduce((n, o) => n + o.Total, 0),
-                  )
-                }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <template v-else>
-          <div class="row shift">
-            <strong>{{
-              shift ? "当前班次 · " + date(shift.Start) : "尚未开班"
-            }}</strong><span v-if="shift"
-              >应有现金 {{ yuan(shift.Opening + shift.Cash) }}</span
-            >
-            <div class="grow"></div>
-            <button
-              class="primary"
-              @click="show(shift ? '交班结算' : '开班', { amount: 0 })"
-            >
-              {{ shift ? "交班结算" : "开班" }}
-            </button>
-          </div>
-          <table>
-            <thead>
-              <tr>
-                <th>收银员</th>
-                <th>开班</th>
-                <th>交班</th>
-                <th>备用金</th>
-                <th>净收</th>
-                <th>现金净收</th>
-                <th>长短款</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="a in s.Shifts">
-                <td>{{ a.Staff }}</td>
-                <td>{{ date(a.Start) }}</td>
-                <td>{{ a.End ? date(a.End) : "当班中" }}</td>
-                <td>{{ yuan(a.Opening) }}</td>
-                <td>{{ yuan(a.Net) }}</td>
-                <td>{{ yuan(a.Cash) }}</td>
-                <td>{{ a.End ? yuan(a.Actual - a.Opening - a.Cash) : "—" }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </template>
-        <p
-          class="empty"
-          v-if="
-            (page === '订单' && !orders.length) ||
-            (page === '会员' && !members.length)
-          "
-        >
-          暂无记录
-        </p>
       </div>
     </main>
     <div class="overlay" v-if="m" @click.self="m = ''">
@@ -326,16 +209,27 @@ init();
           <button aria-label="关闭" @click="m = ''"><X /></button>
         </div>
         <form
-          v-if="m === '新增会员'"
-          @submit.prevent="send('member', d, d.attach)"
+          v-if="['新增会员', '新增顾客', '编辑顾客'].includes(m)"
+          @submit.prevent="
+            send(m === '编辑顾客' ? 'member/update' : 'member', d, d.attach)
+          "
         >
-          <label>姓名<input v-model.trim="d.Name" required /></label
+          <label
+            >姓名<input v-model.trim="d.Name" maxlength="50" required /></label
           ><label
-            >手机号<input
-              v-model.trim="d.Phone"
-              pattern="1[0-9]{10}"
-              required /></label
-          ><button class="primary">保存</button>
+            >手机号<input v-model.trim="d.Phone" pattern="1[0-9]{10}" required
+          /></label>
+          <label
+            >生日（选填）<input
+              type="date"
+              min="1900-01-01"
+              v-model="d.Birthday"
+          /></label>
+          <label
+            >备注（选填）<input maxlength="200" v-model.trim="d.Remark"
+          /></label>
+          <small>建档后按会员享 9.5 折。资料仅用于门店服务。</small>
+          <button class="primary" :disabled="busy">保存</button>
         </form>
         <form
           v-if="['开班', '交班结算'].includes(m)"
@@ -427,7 +321,7 @@ init();
         </template>
         <form
           v-if="m === '整单退款'"
-          @submit.prevent="send('refund', d, history)"
+          @submit.prevent="send('refund', d, reopenReceipt)"
         >
           <p>请在原渠道退回 {{ yuan(d.Total) }} 后确认。库存将自动恢复。</p>
           <label>退款原因<input v-model.trim="d.Note" required /></label

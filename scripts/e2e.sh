@@ -16,3 +16,4 @@ grep -q 'RUNNING' "$work/server.log" || { cat "$work/server.log"; exit 1; }
 node scripts/smoke.cjs
 node scripts/promotion-smoke.cjs
 node scripts/payment-smoke.cjs
+node scripts/customer-smoke.cjs

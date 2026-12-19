@@ -79,7 +79,7 @@ const { chromium } = require("playwright-core"),
     await p.keyboard.press("Escape");
     if (await p.locator(".dialog").isVisible())
       await p.getByLabel("关闭", { exact: true }).click();
-    await click("订单");
+    await click("小票列表");
     await p.getByLabel("订单状态").selectOption("已完成");
     await wait("暂无符合条件的订单");
     await p.getByLabel("订单状态").selectOption("已退款");

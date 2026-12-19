@@ -249,6 +249,18 @@ watch(cart, () => {
   coupon.value = "";
   method.value = "现金";
 });
+function attachCustomer(id) {
+  if (attempt.value || busy.value) {
+    notify("请先完成当前收款");
+    return false;
+  }
+  cart.value.member = id;
+  panel.value = "";
+  mobile.value = false;
+  notify("已关联顾客");
+  return true;
+}
+defineExpose({ attachCustomer });
 function checkout() {
   if (!items.value.length) return notify("请先选择商品");
   if (!shift.value) {

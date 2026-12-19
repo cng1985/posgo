@@ -23,10 +23,12 @@ type SKU struct {
 	Hidden            bool
 }
 type Member struct {
-	Points int `gorm:"not null;default:0"`
-	ID     int
-	Name   string
-	Phone  string `gorm:"size:128;uniqueIndex"`
+	Birthday, Remark string
+	Version          int `gorm:"not null;default:0"`
+	Points           int `gorm:"not null;default:0"`
+	ID               int
+	Name             string
+	Phone            string `gorm:"size:128;uniqueIndex"`
 }
 type Shift struct {
 	ID                         int

@@ -18,3 +18,13 @@ func (r *Resource) Register(ctx context.Context, x *MemberRegisterRequest) (resp
 	x.Name = strings.TrimSpace(x.Name)
 	return r.repo.Register(ctx, x)
 }
+
+func (r *Resource) Update(ctx context.Context, x *MemberUpdateRequest) (response.Response[int], error) {
+	if !routing.Authorized(ctx, "member:update") {
+		return response.Response[int]{}, fault.Denied()
+	}
+	if x.ID <= 0 || x.Version < 0 {
+		return response.Response[int]{}, fault.Invalid("顾客编号或版本错误")
+	}
+	return r.repo.Update(ctx, x)
+}

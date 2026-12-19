@@ -26,7 +26,7 @@ func Apply(db *gorm.DB) error {
 	if err := db.Order("version desc").Limit(1).Find(&latest).Error; err != nil {
 		return err
 	}
-	steps := []func(*gorm.DB) error{baseline, auditIndex, promotions, payments}
+	steps := []func(*gorm.DB) error{baseline, auditIndex, promotions, payments, customerProfiles}
 	if latest.Version > len(steps) {
 		return fmt.Errorf("database revision %d is newer than binary", latest.Version)
 	}
@@ -106,6 +106,18 @@ func payments(db *gorm.DB) error {
 		if !m.HasColumn(&shared.Order{}, name) {
 			if e := m.AddColumn(&shared.Order{}, name); e != nil {
 				return e
+			}
+		}
+	}
+	return nil
+}
+
+func customerProfiles(db *gorm.DB) error {
+	m := db.Migrator()
+	for _, name := range []string{"Birthday", "Remark", "Version"} {
+		if !m.HasColumn(&shared.Member{}, name) {
+			if err := m.AddColumn(&shared.Member{}, name); err != nil {
+				return err
 			}
 		}
 	}

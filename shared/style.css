@@ -722,9 +722,6 @@ th {
   background: #fff1de;
   color: #964107;
 }
-.order-filter {
-  width: auto;
-}
 tbody tr:hover {
   background: #f5faf7;
 }
@@ -994,7 +991,10 @@ tbody tr:hover {
 }
 @media (max-width: 550px) {
   .app:not(.admin) nav button {
-    padding: 6px 4px;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+    padding: 4px 6px;
   }
   .app:not(.admin) nav {
     scrollbar-width: none;
@@ -1070,21 +1070,30 @@ tbody tr:hover {
   }
 }
 @media print {
-  body * {
-    visibility: hidden;
+  .app > :not(.overlay),
+  .toast,
+  .dialog > :not(#receipt) {
+    display: none !important;
   }
-  #receipt,
-  #receipt * {
-    visibility: visible;
+  .app,
+  .app > .overlay,
+  .app > .overlay > .dialog {
+    position: static;
+    display: block;
+    height: auto;
+    max-height: none;
+    width: auto;
+    overflow: visible;
+    padding: 0;
+    background: white;
+    border: none;
+    box-shadow: none;
   }
   #receipt {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 76mm;
+    width: min(76mm, 100%);
+    overflow-wrap: anywhere;
   }
-  .dialog {
-    overflow: visible;
-    max-height: none;
+  #receipt .line {
+    break-inside: avoid;
   }
 }
