@@ -19,9 +19,9 @@ import (
 )
 
 type Settings struct {
-	Method, AppID, Merchant, Serial, PublicID, PublicKey, PrivateKey, APIKey, NotifyBase string
-	Version                                                                              int
-	Enabled, HasPrivate                                                                  bool
+	StoreID, Method, AppID, Merchant, Serial, PublicID, PublicKey, PrivateKey, APIKey, NotifyBase string
+	Version                                                                                       int
+	Enabled, HasPrivate                                                                           bool
 }
 
 func vault() (cipher.AEAD, error) {
@@ -128,6 +128,9 @@ func (c *Controller) save(ctx context.Context, x *Settings) (response.Response[i
 			if x.APIKey == "" {
 				x.APIKey = old.APIKey
 			}
+		}
+		if len(x.StoreID) > 32 {
+			return fault.Invalid("门店编号过长")
 		}
 		if len(x.PublicKey) > 8192 || len(x.PrivateKey) > 16384 || len(x.NotifyBase) > 500 || strings.Contains(x.PublicKey, "PRIVATE KEY") {
 			return fault.Invalid("请检查支付参数长度及公钥格式")

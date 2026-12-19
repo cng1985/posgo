@@ -42,6 +42,7 @@ type Line struct {
 	Name, Spec, Code    string
 }
 type Order struct {
+	RefundNo                                 string
 	PaymentNo, TradeID                       string
 	Benefit                                  Benefit `gorm:"serializer:json;type:text"`
 	ID                                       int

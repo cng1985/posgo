@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch } from "vue";
+import OriginalRefund from "./OriginalRefund.vue";
 import Records from "./Records.vue";
 import {
   Store,
@@ -302,6 +303,10 @@ init();
             </template>
             <h3>{{ d.Method }} · {{ yuan(d.Total) }}</h3>
             <p>实收 {{ yuan(d.Paid) }}　找零 {{ yuan(d.Paid - d.Total) }}</p>
+            <p v-if="d.RefundNo" style="overflow-wrap: anywhere">
+              {{ d.Refund ? "原路退款单号" : "原路退款待确认" }}
+              {{ d.RefundNo }}
+            </p>
             <p v-if="d.Refund">
               已退款 · {{ d.By }} · {{ date(d.Refund) }} · {{ d.Reason }}
             </p>
@@ -311,14 +316,30 @@ init();
               v-if="!d.Refund && !d.Benefit?.NoRefund"
               @click="
                 shift
-                  ? show('整单退款', { ID: d.ID, Total: d.Total })
+                  ? d.PaymentNo && d.TradeID
+                    ? show('原路退款', {
+                        ID: d.ID,
+                        Total: d.Total,
+                        Method: d.Method,
+                        RefundNo: d.RefundNo,
+                        PaymentNo: d.PaymentNo,
+                      })
+                    : show('整单退款', { ID: d.ID, Total: d.Total })
                   : notify('请先开班')
               "
             >
-              退款</button
-            ><button class="primary" @click="print"><Printer />打印小票</button>
+              {{
+                d.RefundNo ? "查询退款" : d.PaymentNo ? "原路退款" : "退款"
+              }}</button><button class="primary" @click="print">
+              <Printer />打印小票
+            </button>
           </div>
         </template>
+        <OriginalRefund
+          v-if="m === '原路退款'"
+          :order="d"
+          @done="reopenReceipt"
+        />
         <form
           v-if="m === '整单退款'"
           @submit.prevent="send('refund', d, reopenReceipt)"

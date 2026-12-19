@@ -18,14 +18,15 @@ type Channel struct {
 }
 
 type Intent struct {
-	ID        int
-	Number    string `gorm:"size:32;uniqueIndex"`
-	Ticket    string `gorm:"size:80;uniqueIndex"`
-	Staff     string `gorm:"size:128;index"`
-	Method    string `gorm:"size:16"`
-	Status    string `gorm:"size:16;index"`
-	CreatedAt time.Time
-	Order     shared.Order `gorm:"serializer:json;type:text" json:"-"`
-	QR        string       `gorm:"type:text"`
-	OrderID   int
+	Barcode, Reversing bool `gorm:"not null;default:false"`
+	ID                 int
+	Number             string `gorm:"size:32;uniqueIndex"`
+	Ticket             string `gorm:"size:80;uniqueIndex"`
+	Staff              string `gorm:"size:128;index"`
+	Method             string `gorm:"size:16"`
+	Status             string `gorm:"size:16;index"`
+	CreatedAt          time.Time
+	Order              shared.Order `gorm:"serializer:json;type:text" json:"-"`
+	QR                 string       `gorm:"type:text"`
+	OrderID            int
 }

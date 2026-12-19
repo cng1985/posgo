@@ -57,3 +57,9 @@ Choice.Manual 是手动活动编号数组，Gifts 是活动编号到所选 SKU �
 收银端与管理端的 member 接口兼容原 Name、Phone，新增可选 Birthday（YYYY-MM-DD）、Remark（最多 200 字）。POST member/update 使用 member:update 权限，提交完整资料及 state 返回的 ID、Version。资料版本冲突或手机号重复返回 409。修改不覆盖积分，审计只记录顾客编号。
 
 小票列表基于 state 已授权的 Orders、本地日期和当前顾客档案过滤，每页 20 张。小票补打只读，不触发销售或退款。关联顾客后价格仍由后端试算。
+
+## 付款码和原路退款
+
+- 设置渠道参数可额外传 StoreID（微信付款码门店编号）。payments/start 默认生成付款二维码。收银员扫顾客时传 Barcode=true、AuthCode（数字字符串），微信为 10–15 开头的 18 位，支付宝为 25–29 开头的 16–24 位。仅首次提交付款码，后续调用 payments/status 仅需 Ticket。通过 Cancel=true 请求撤销。付款码模式不返回二维码。
+- 两端 POST payments/refund 使用 order:refund。首次传 ID、Note（原因最多 80 字节）。金额和原渠道流水由服务端读取。返回 Number（商户退款号）、Done（已核实并完成账务处理）。查询传 ID 与 Query=true，确认要重试原申请时传 ID 与 Retry=true。重复提交复用同一退款号。已关联支付流水的订单不能通过原 refund 手工冲账。
+- 微信使用 API v3 codepay、reverse 和 domestic/refunds，支付宝使用 alipay.trade.pay、cancel、refund、fastpay.refund.query。支付宝 10003 只表示处理中。退款号非空且 Refund 为空时为待确认，列表筛选与重查使用原订单 ID。

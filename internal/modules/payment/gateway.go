@@ -85,7 +85,7 @@ func (g *Gateway) Create(ctx context.Context, i Intent) (string, error) {
 		}
 	} else {
 		r, e := g.ali.TradePreCreate(ctx, alipay.TradePreCreate{Trade: alipay.Trade{Subject: "门店消费", OutTradeNo: i.Number, TotalAmount: fmt.Sprintf("%d.%02d", i.Order.Total/100, i.Order.Total%100), ProductCode: "FACE_TO_FACE_PAYMENT", TimeExpire: i.CreatedAt.Add(5 * time.Minute).In(time.FixedZone("CST", 8*3600)).Format(time.DateTime), NotifyURL: x.NotifyBase + "/api/payments/notify/alipay"}})
-		if e == nil && r != nil && r.IsSuccess() && r.OutTradeNo == i.Number && r.QRCode != "" {
+		if e == nil && r != nil && r.Code == alipay.CodeSuccess && r.OutTradeNo == i.Number && r.QRCode != "" {
 			return r.QRCode, nil
 		}
 	}
@@ -111,7 +111,7 @@ func (g *Gateway) Query(ctx context.Context, i Intent) (Result, error) {
 				}
 				return Result{Status: Pending}, nil
 			}
-			if r.IsSuccess() {
+			if r.Code == alipay.CodeSuccess {
 				return aliResult(i, r)
 			}
 		}
@@ -157,7 +157,7 @@ func (g *Gateway) Close(ctx context.Context, i Intent) error {
 		}
 	} else {
 		r, e := g.ali.TradeClose(ctx, alipay.TradeClose{OutTradeNo: i.Number})
-		if e == nil && r != nil && r.IsSuccess() && r.OutTradeNo == i.Number {
+		if e == nil && r != nil && r.Code == alipay.CodeSuccess && r.OutTradeNo == i.Number {
 			return nil
 		}
 	}

@@ -21,13 +21,18 @@ export function usePayment(cart, reset) {
         Ticket: ticket,
         Method: sale.Method,
         Total: sale.Total,
-        Message: "正在生成收款码",
+        Barcode: sale.Barcode,
+        Message: sale.Barcode
+          ? "正在提交付款码，请勿重复扫码"
+          : "正在生成收款码",
       };
     try {
-      let value = await api(
+      const request = api(
         sale ? "payments/start" : "payments/status",
         sale || { Ticket: ticket, Cancel: cancel },
       );
+      if (sale) delete sale.AuthCode;
+      let value = await request;
       if (restore && !value.Status) value = await api("payments/status");
       if (disposed) return;
       if (!value.Status) {

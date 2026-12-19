@@ -108,6 +108,16 @@ func settle(t *gorm.DB, u shared.User, s *Shift, op string, x settlement, id *in
 		if x.ID <= 0 || x.Note == "" || t.Clauses(clause.Locking{Strength: "UPDATE"}).First(&o, x.ID).Error != nil || o.Refund != nil || (!u.Admin && o.Staff != u.Name) {
 			return fault.Invalid("请检查订单权限、状态及退款原因")
 		}
+		if payment.Online(o.Method) && (o.TradeID != "" || o.PaymentNo != "") {
+			if o.RefundNo == "" || x.verifiedRefund != o.RefundNo {
+				return fault.Invalid("该订单必须通过原支付渠道退款")
+			}
+			if o.Benefit.Issued > 0 {
+				if e := t.Model(&promotion.Voucher{}).Where("issuer = ? AND void = ? AND used_by = 0", o.ID, true).Update("void", false).Error; e != nil {
+					return e
+				}
+			}
+		}
 		if err := promotion.Reverse(t, &o); err != nil {
 			return err
 		}

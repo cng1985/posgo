@@ -55,7 +55,9 @@ const results = computed(() => {
     const a = profiles.value.get(o.MemberID);
     return (
       (!person.value || person.value === o.MemberID) &&
-      (!status.value || status.value === (o.Refund ? "已退款" : "已完成")) &&
+      (!status.value ||
+        status.value ===
+          (o.Refund ? "已退款" : o.RefundNo ? "退款待确认" : "已完成")) &&
       (!method.value || method.value === o.Method) &&
       (!from.value || day(o.At) >= from.value) &&
       (!until.value || day(o.At) <= until.value) &&
@@ -64,6 +66,7 @@ const results = computed(() => {
         o.Ticket,
         o.TradeID,
         o.PaymentNo,
+        o.RefundNo,
         o.Staff,
         o.Method,
         o.Note,
@@ -153,6 +156,7 @@ async function detail(o, print = false) {
       <select v-model="status" aria-label="订单状态">
         <option value="">全部状态</option>
         <option>已完成</option>
+        <option>退款待确认</option>
         <option>已退款</option>
       </select>
       <button class="green" @click="clear">重置</button>
@@ -223,7 +227,7 @@ async function detail(o, print = false) {
             <td>{{ money(o.Total) }}</td>
             <td>
               <span class="order-state" :class="{ refunded: o.Refund }">{{
-                o.Refund ? "已退款" : "已完成"
+                o.Refund ? "已退款" : o.RefundNo ? "退款待确认" : "已完成"
               }}</span>
             </td>
             <td>

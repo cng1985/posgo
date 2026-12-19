@@ -63,7 +63,7 @@ async function save() {
           :aria-pressed="selected === n"
         >
           <QrCode />{{ channel.Method }}支付<small>{{
-            n === 0 ? "Native 扫码" : "当面付"
+            n === 0 ? "Native / 付款码" : "当面付"
           }}</small>
         </button>
       </div>
@@ -101,6 +101,12 @@ async function save() {
             }}/api/payments/notify/{{ wechat ? "wechat" : "alipay" }}</small
           >
           <template v-if="wechat">
+            <label class="wide"
+              >付款码门店编号<input
+                maxlength="32"
+                v-model.trim="form.StoreID"
+                placeholder="默认 0001"
+            /></label>
             <label
               >微信支付商户号<input required v-model.trim="form.Merchant"
             /></label>

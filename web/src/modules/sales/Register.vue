@@ -1,7 +1,7 @@
 <script setup>
 import { usePayment } from "./payment";
 import { pic } from "../../../../shared/catalog";
-import { computed, ref, watch, onMounted, onUnmounted } from "vue";
+import { nextTick, computed, ref, watch, onMounted, onUnmounted } from "vue";
 import {
   Search,
   Apple,
@@ -278,6 +278,16 @@ function resetPaid() {
 const { attempt, checking, run } = usePayment(cart, resetPaid);
 const enabled = computed(() => s.value.PaymentMethods?.includes(method.value));
 const online = computed(() => ["微信", "支付宝"].includes(method.value));
+const barcode = ref(false),
+  codeInput = ref();
+watch([method, panel], () => {
+  barcode.value = false;
+});
+async function switchMode(value) {
+  barcode.value = value;
+  await nextTick();
+  codeInput.value?.focus();
+}
 function pay() {
   if (!quote.value || pricing.value) return notify("请等待有效报价");
   const a = cart.value;
@@ -294,7 +304,21 @@ function pay() {
     Ticket: a.ticket,
   };
   if (online.value) {
-    if (checking.value) return;
+    if (checking.value || !enabled.value || s.value.Demo) return;
+    if (barcode.value) {
+      const input = codeInput.value;
+      if (!input) return;
+      const code = input.value.trim();
+      input.value = "";
+      const pattern =
+        method.value === "微信" ? /^1[0-5][0-9]{16}$/ : /^2[5-9][0-9]{14,22}$/;
+      if (!pattern.test(code)) {
+        input.focus();
+        return notify("请扫描" + method.value + "付款码");
+      }
+      payload.Barcode = true;
+      payload.AuthCode = code;
+    }
     panel.value = "";
     run(payload);
     return;
@@ -566,7 +590,7 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
         <small>{{ attempt.Number }}</small>
         <div class="actions">
           <button :disabled="checking" @click="run(null, true)">
-            取消收款
+            {{ attempt.Barcode ? "撤销收款" : "取消收款" }}
           </button>
           <button :disabled="checking" @click="run()">查询结果</button>
         </div>
@@ -734,7 +758,12 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
           </template>
           <button class="primary" @click="panel = ''">完成</button>
         </template>
-        <form class="payment" v-if="panel === '结算收银'" @submit.prevent="pay">
+        <form
+          class="payment"
+          autocomplete="off"
+          v-if="panel === '结算收银'"
+          @submit.prevent="pay"
+        >
           <div class="row due">
             应收金额<b>{{ preview }}</b>
           </div>
@@ -788,17 +817,49 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
               </div>
             </template></template
           >
-          <p v-else-if="online">
-            {{
-              s.Demo
-                ? "演示门店不支持真实支付。"
-                : !enabled
-                  ? "渠道未启用，请在管理端的支付配置中启用。"
-                  : "请顾客使用" +
-                    method +
-                    "扫描本单二维码，系统核实到账后自动入账。"
-            }}
-          </p>
+          <template v-else-if="online">
+            <div class="actions modes">
+              <button
+                type="button"
+                :aria-pressed="!barcode"
+                :class="{ selected: !barcode }"
+                @click="switchMode(false)"
+              >
+                顾客扫码
+              </button>
+              <button
+                type="button"
+                :aria-pressed="barcode"
+                :class="{ selected: barcode }"
+                @click="switchMode(true)"
+              >
+                <ScanBarcode />扫码枪收款
+              </button>
+            </div>
+            <p v-if="s.Demo || !enabled">
+              {{
+                s.Demo
+                  ? "演示门店不支持真实支付。"
+                  : "渠道未启用，请在管理端的支付配置中启用。"
+              }}
+            </p>
+            <template v-else-if="barcode">
+              <label
+                >顾客付款码<input
+                  type="password"
+                  ref="codeInput"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  :placeholder="'请扫描顾客的' + method + '付款码'"
+                  required
+                  @keydown.enter.prevent="pay"
+              /></label>
+              <small>扫码枪回车即提交收款，请先核对金额。</small>
+            </template>
+            <p v-else>
+              请顾客使用{{ method }}扫描本单二维码，系统核实到账后自动入账。
+            </p>
+          </template>
           <p v-else>请先核对外部收款凭证。此操作仅记账，不会发起扣款。</p>
           <p v-if="failure" class="warn" role="alert">{{ failure }}</p>
           <p v-if="quote?.Result.NoRefund" class="warn">
@@ -817,7 +878,9 @@ onUnmounted(() => window.removeEventListener("keydown", shortcut));
           >
             {{
               online
-                ? "生成" + method + "收款码"
+                ? barcode
+                  ? "确认" + method + "扣款"
+                  : "生成" + method + "收款码"
                 : method === "现金"
                   ? "确认收款"
                   : "已到账，确认记账"

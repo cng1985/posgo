@@ -27,12 +27,22 @@ type paymentRequest struct {
 	Cancel bool
 }
 type paymentView struct {
+	Barcode                                        bool
 	Number, Ticket, Method, Status, Image, Message string
 	Total, OrderID                                 int
 }
 
 func view(i payment.Intent, msg string) (response.Response[paymentView], error) {
-	v := paymentView{Number: i.Number, Ticket: i.Ticket, Method: i.Method, Status: i.Status, Total: i.Order.Total, OrderID: i.OrderID, Message: msg}
+	v := paymentView{Barcode: i.Barcode, Number: i.Number, Ticket: i.Ticket, Method: i.Method, Status: i.Status, Total: i.Order.Total, OrderID: i.OrderID, Message: msg}
+	if i.Barcode {
+		if i.Status == payment.Pending && msg == "" {
+			v.Message = "等待支付确认，请顾客查看手机，勿重复扫码"
+		}
+		if i.Reversing && i.Status == payment.Pending {
+			v.Message = "撤销处理中，请勿重复收款"
+		}
+		return response.OK(v), nil
+	}
 	if i.Status == payment.Pending && time.Since(i.CreatedAt) >= 5*time.Minute && msg == "" {
 		v.Message = "二维码已到期，正在核实交易结果"
 	}
@@ -89,13 +99,16 @@ func (r *Resource) start(ctx context.Context, x *CheckoutSaleRequest) (response.
 	if !payment.Online(x.Method) || x.Stamp == "" || r.repo.store.Config.Demo {
 		return zero, fault.Invalid("请在正式门店配置线上支付并重新试算")
 	}
+	if x.Barcode != (x.AuthCode != "") || x.Barcode && !payment.ValidCode(x.Method, x.AuthCode) {
+		return zero, fault.Invalid("请扫描所选渠道的顾客付款码")
+	}
 	var g *payment.Gateway
 	var i payment.Intent
 	created := false
 	_, e := r.repo.store.Write(ctx, 0, func(t *gorm.DB, u shared.User, id *int) error {
 		err := t.Where("ticket = ?", x.Ticket).First(&i).Error
 		if err == nil {
-			if i.Staff != u.Name || !sameSale(i.Order, settlement{Ticket: x.Ticket, Method: x.Method, Stamp: x.Stamp, Choice: x.Choice, MemberID: x.MemberID, Note: strings.TrimSpace(x.Note), Discount: x.Discount, Total: x.Total, Paid: x.Paid, Items: x.Items}) {
+			if i.Barcode != x.Barcode || i.Staff != u.Name || !sameSale(i.Order, settlement{Ticket: x.Ticket, Method: x.Method, Stamp: x.Stamp, Choice: x.Choice, MemberID: x.MemberID, Note: strings.TrimSpace(x.Note), Discount: x.Discount, Total: x.Total, Paid: x.Paid, Items: x.Items}) {
 				return fault.Invalid("订单内容已变，请查单")
 			}
 			return nil
@@ -114,7 +127,7 @@ func (r *Resource) start(ctx context.Context, x *CheckoutSaleRequest) (response.
 		if err != nil {
 			return err
 		}
-		i = payment.Intent{Number: "PG" + rand.Text(), Staff: u.Name, Method: x.Method, Status: payment.Pending, Ticket: x.Ticket}
+		i = payment.Intent{Barcode: x.Barcode, Number: "PG" + rand.Text(), Staff: u.Name, Method: x.Method, Status: payment.Pending, Ticket: x.Ticket}
 		created = true
 		return settle(t, u, &shift, "sale", settlement{reserve: &i, Ticket: x.Ticket, Method: x.Method, Stamp: x.Stamp, Choice: x.Choice, MemberID: x.MemberID, Note: strings.TrimSpace(x.Note), Discount: x.Discount, Total: x.Total, Paid: x.Paid, Items: x.Items}, id)
 	})
@@ -127,6 +140,14 @@ func (r *Resource) start(ctx context.Context, x *CheckoutSaleRequest) (response.
 	// Never keep an inventory transaction open while calling the payment network.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 	defer cancel()
+	if i.Barcode {
+		result := g.Charge(ctx, i, x.AuthCode, x.deviceIP)
+		x.AuthCode = ""
+		if result.Status == payment.Closed {
+			return r.complete(context.WithoutCancel(ctx), i, result, "付款码不可用或支付被拒绝，请核对后重新扫码")
+		}
+		return r.complete(context.WithoutCancel(ctx), i, result, "")
+	}
 	code, e := g.Create(ctx, i)
 	if e != nil {
 		// The QR was never published. An unsuccessful precreate cannot debit a customer.
@@ -176,7 +197,7 @@ func (r *Resource) status(ctx context.Context, x *paymentRequest) (response.Resp
 	if i.Status != payment.Pending {
 		return view(i, "")
 	}
-	if i.QR == "" {
+	if !i.Barcode && i.QR == "" {
 		if time.Since(i.CreatedAt) > 30*time.Second {
 			return r.complete(ctx, i, payment.Result{Status: payment.Closed}, "下单超时，未展示付款码")
 		}
@@ -186,11 +207,30 @@ func (r *Resource) status(ctx context.Context, x *paymentRequest) (response.Resp
 	if e != nil {
 		return zero, e
 	}
+	if i.Barcode && i.Reversing {
+		return r.reverse(ctx, i, g)
+	}
 	result, e := g.Query(ctx, i)
 	if e != nil {
 		return view(i, e.Error())
 	}
-	if (x.Cancel || time.Since(i.CreatedAt) >= 5*time.Minute) && result.Status == payment.Pending {
+	if i.Barcode && result.Status == payment.Pending && (x.Cancel || time.Since(i.CreatedAt) > 2*time.Minute) {
+		// Persist the decision before contacting the provider. A concurrent poll must not book a reversed payment.
+		res := t.Model(&payment.Intent{}).Where("id = ? AND status = ? AND reversing = ?", i.ID, payment.Pending, false).Update("reversing", true)
+		if res.Error != nil {
+			return zero, res.Error
+		}
+		if res.RowsAffected != 1 {
+			var current payment.Intent
+			if e := t.First(&current, i.ID).Error; e != nil {
+				return zero, e
+			}
+			return view(current, "")
+		}
+		i.Reversing = true
+		return r.reverse(ctx, i, g)
+	}
+	if !i.Barcode && (x.Cancel || time.Since(i.CreatedAt) >= 5*time.Minute) && result.Status == payment.Pending {
 		if err := g.Close(ctx, i); err != nil {
 			return view(i, err.Error())
 		}
@@ -211,7 +251,7 @@ func (r *Resource) complete(ctx context.Context, i payment.Intent, result paymen
 			return e
 		}
 		i = current
-		if i.Status != payment.Pending {
+		if i.Status != payment.Pending || i.Reversing && result.Status == payment.Paid {
 			return nil
 		}
 		var u shared.User
@@ -308,4 +348,11 @@ func (r *Resource) callback(method string) gin.HandlerFunc {
 			c.String(200, "success")
 		}
 	}
+}
+
+func (r *Resource) reverse(ctx context.Context, i payment.Intent, g *payment.Gateway) (response.Response[paymentView], error) {
+	if !g.ReverseCharge(ctx, i) {
+		return view(i, "撤销处理中，请继续查单")
+	}
+	return r.complete(ctx, i, payment.Result{Status: payment.Closed}, "已撤销付款码交易")
 }

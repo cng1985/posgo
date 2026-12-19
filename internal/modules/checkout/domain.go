@@ -8,6 +8,9 @@ import (
 type CheckoutOpenRequest struct{ Opening int }
 type CheckoutCloseRequest struct{ ID, Actual, Total int }
 type CheckoutSaleRequest struct {
+	AuthCode                        string
+	Barcode                         bool
+	deviceIP                        string
 	Choice                          promotion.Choice
 	Stamp                           string
 	MemberID, Discount, Paid, Total int
@@ -19,6 +22,7 @@ type CheckoutRefundRequest struct {
 	Note string
 }
 type settlement struct {
+	verifiedRefund                      string
 	reserve                             *payment.Intent
 	Choice                              promotion.Choice
 	Stamp                               string
